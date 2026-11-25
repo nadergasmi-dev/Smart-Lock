@@ -1,0 +1,145 @@
+========================================================================
+  SmartLock - Commandes de la demo (SW1 flood/DoS + SW3 brute-force)
+========================================================================
+  Pi   : ayoub@10.224.145.51   (dossier ~/smartlock)
+  PC   : 10.224.145.233        (l'attaquant)
+  Login: admin / ab
+
+  Les alertes SW1 et SW3 arrivent sur le MEME dashboard : les deux
+  detecteurs publient sur smartlock/alerts, le serveur bloque l'IP et
+  l'affiche, le bouton "Debloquer" (smartlock/admin/unlock) previent les
+  deux. Fichiers SW1 : sur le PC dans houssine/SW1/, sur le Pi dans
+  ~/smartlock/sw1/ :
+    scp houssine/SW1/*.py houssine/SW1/rf_sw1.joblib ayoub@10.224.145.51:~/smartlock/sw1/
+
+  Fichiers SW3 : sur le PC dans Nader/SW3/. Mise a jour du Pi (copier le
+  CONTENU, pas le dossier SW3) :
+    scp -r Nader/SW3/* ayoub@10.224.145.51:~/smartlock/
+========================================================================
+
+
+------------------------------------------------------------------------
+ A. DEMARRAGE  (sur le Pi, plusieurs terminaux SSH)
+------------------------------------------------------------------------
+
+# -- Terminal 1 : le broker MQTT (s'il n'est pas deja lance en service) --
+#    (optionnel : mosquitto tourne deja comme service. Pour verifier :)
+systemctl is-active mosquitto
+#    s'il affiche "active", ne lance rien de plus.
+
+
+# -- Terminal 1 : le detecteur IA (SW3 brute-force) --
+cd ~/smartlock && source venv/bin/activate
+python sw3_detector.py
+
+
+# -- Terminal 1-bis : le detecteur IA (SW1 flood / DoS) --
+#    Prerequis UNE SEULE FOIS :  sudo venv/bin/pip install scapy
+#    Root requis (sniff + iptables). On lance le python du venv avec sudo pour
+#    garder scapy/scikit-learn. Mettre le Pi ET la passerelle en whitelist pour
+#    ne jamais se bloquer soi-meme.
+cd ~/smartlock
+sudo venv/bin/python sw1/detect_block.py \
+     --model sw1/rf_sw1.joblib --iface wlan0 \
+     --whitelist 10.224.145.51,<IP_PASSERELLE> --mqtt localhost
+#    Mise au point sans toucher au pare-feu : ajouter  --dry-run
+
+
+# -- Terminal 2 : le serveur web + dashboard --
+#    IMPORTANT : PAS de SMARTLOCK_ADMIN_IP, sinon ton PC ne peut pas etre bloque.
+cd ~/smartlock && source venv/bin/activate
+unset SMARTLOCK_ADMIN_IP
+export SMARTLOCK_ADMIN_PASSWORD='ab'
+python sw3_server.py --host 0.0.0.0
+
+
+# -- Terminal 3 (optionnel) : espionner les messages MQTT --
+mosquitto_sub -t "smartlock/#" -v
+
+
+------------------------------------------------------------------------
+ B. OUVRIR LE DASHBOARD
+------------------------------------------------------------------------
+# Depuis un navigateur (PC ou telephone sur le meme reseau) :
+#    http://10.224.145.51:8000
+# Login : admin / ab
+
+
+------------------------------------------------------------------------
+ C. L'ATTAQUE  (sur le PC, dans PowerShell)
+------------------------------------------------------------------------
+cd "c:\Users\nader\OneDrive\Bureau\Projet Jaidi"
+
+# Attaque rapide (brute-force par combinaisons a, b, c... ab...)
+python Nader/SW3/sw3_attack.py --url http://10.224.145.51:8000
+
+# Variante : attaque LENTE (pour montrer la 2e couche, seuil horaire)
+python Nader/SW3/sw3_attack.py --url http://10.224.145.51:8000 --slow
+
+# Variante : un humain (ne doit RIEN declencher)
+python Nader/SW3/sw3_attack.py --url http://10.224.145.51:8000 --human
+
+# --- SW1 : FLOOD / DoS (sature le broker MQTT + le serveur web) ---
+#     L'IP du PC est detectee (Random Forest) et bloquee par iptables sur le Pi.
+python houssine/SW1/attack_flood.py --target 10.224.145.51 --mode both --duration 30
+#     Dataset plus riche (montee progressive) :
+python houssine/SW1/attack_flood.py --target 10.224.145.51 --mode mqtt --ramp 20:300 --duration 60
+
+
+------------------------------------------------------------------------
+ D. CE QU'ON DOIT VOIR
+------------------------------------------------------------------------
+# Terminal detecteur : la proba monte, puis
+#   ALERTE brute-force p=0.93 [IA] -> verrouillage (permanent)
+#
+# Terminal serveur :
+#   VERROUILLAGE recu : 10.224.145.233 bloque (permanent)
+#   puis REFUSE ... (verrouille)
+#
+# Attaque (PC) : les essais restent en 401, JAMAIS "200 TROUVE".
+#   Meme le bon mot de passe 'ab' est refuse une fois l'IP bloquee.
+#
+# Dashboard : le bandeau passe au ROUGE, l'IP apparait dans
+#   "Adresses bloquees" avec un bouton Debloquer.
+#
+# Pour l'attaque SW1 (flood) :
+#   Terminal detect_block (SW1) :
+#     [ALERTE] flood depuis 10.224.145.233 (proba=0.9x, latence~Xs) -> blocage
+#   Terminal serveur :
+#     VERROUILLAGE recu : 10.224.145.233 bloque (permanent)
+#   La MEME IP apparait dans "Adresses bloquees" sur le dashboard (meme bandeau
+#   rouge que SW3). Le bouton "Debloquer" retire aussi la regle iptables.
+
+
+------------------------------------------------------------------------
+ E. DEBLOQUER UNE IP
+------------------------------------------------------------------------
+# Depuis le dashboard : bouton "Debloquer" a cote de l'IP.
+#
+# Si tu t'es bloque toi-meme et ne peux plus ouvrir le dashboard :
+#   -> ouvre le dashboard depuis une AUTRE machine (telephone), ou
+#   -> sur le Pi, arrete (Ctrl+C) et relance sw3_detector.py
+#      (le redemarrage vide tous les blocages).
+#
+# Le verrouillage est PERMANENT : une IP bloquee le reste jusqu'au
+# deblocage manuel (pas d'expiration automatique).
+
+
+------------------------------------------------------------------------
+ F. ARRETER
+------------------------------------------------------------------------
+# Ctrl+C dans chaque terminal (detecteur, serveur, sub).
+
+
+------------------------------------------------------------------------
+ G. SECOURS ADMIN (optionnel, hors demo)
+------------------------------------------------------------------------
+# Pour une vraie mise en service ou TON poste ne doit jamais etre bloque,
+# relance le serveur AVEC ton IP en liste blanche :
+export SMARTLOCK_ADMIN_IP='10.224.145.233'
+export SMARTLOCK_ADMIN_PASSWORD='<mot de passe fort>'
+python sw3_server.py --host 0.0.0.0
+# ATTENTION : avec cette IP en liste blanche, une attaque LANCEE DEPUIS
+# cette IP ne sera PAS bloquee (c'est le but du secours, mais ca casse
+# la demo). Pour la demo, garder la liste blanche vide (section A).
+========================================================================

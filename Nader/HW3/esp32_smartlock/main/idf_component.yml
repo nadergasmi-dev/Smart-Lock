@@ -1,0 +1,6 @@
+# Dependance geree : pilote de la LED RGB adressable (WS2812) integree a l'ESP32-S3.
+# ESP-IDF la telecharge automatiquement a la compilation.
+dependencies:
+  espressif/led_strip: "^2.5.0"
+  idf:
+    version: ">=5.0"

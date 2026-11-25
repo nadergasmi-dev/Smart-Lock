@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SmartLock</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+  <style>
+    /* Serrure connectee : laiton chaud sur ardoise profonde. Dashboard minimal :
+       bandeau securite + porte + adresses bloquees. */
+    :root {
+      --bg:#0e1116; --surface:#161b23; --surface-2:#1d2430; --line:#2a3340; --line-soft:#222a35;
+      --ink:#eef2f7; --ink-dim:#9aa6b6; --ink-faint:#6b7889;
+      --brass:#d9a441; --brass-dim:#8a6420;
+      --ok:#3fb27f; --warn:#e0a63c; --danger:#e5574d;
+      --font-display:"Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+      --font-body:"Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+      --r:14px; color-scheme: dark;
+    }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--ink);
+           font-family:var(--font-body); font-size:15px; line-height:1.5; -webkit-font-smoothing:antialiased; }
+    .shell { max-width:720px; margin:0 auto;
+             padding-left:max(16px, env(safe-area-inset-left,0px));
+             padding-right:max(16px, env(safe-area-inset-right,0px)); padding-block:0 56px; }
+    h1,h2 { font-family:var(--font-display); letter-spacing:-.015em; margin:0; }
+    .num { font-variant-numeric:tabular-nums; }
+
+    .topbar { display:flex; align-items:center; justify-content:space-between; gap:16px; padding-block:18px 22px; }
+    .brand { display:flex; align-items:center; gap:11px; min-width:0; }
+    .mark { width:36px; height:36px; border-radius:10px; flex:none;
+            background:linear-gradient(145deg,#e9bb60,#b8862c); display:grid; place-items:center;
+            box-shadow:0 2px 10px rgba(217,164,65,.26), inset 0 1px 0 rgba(255,255,255,.35); }
+    .mark svg { width:18px; height:18px; display:block; }
+    .brand-name { font-family:var(--font-display); font-weight:700; font-size:1rem; }
+    .brand-sub { color:var(--ink-faint); font-size:.76rem; }
+    .topbar a { color:var(--ink-faint); font-size:.82rem; text-decoration:none; white-space:nowrap; }
+    .topbar a:hover { color:var(--ink-dim); }
+
+    .status { display:flex; align-items:center; gap:12px; flex-wrap:wrap;
+              padding:13px 17px; border-radius:12px; margin-bottom:18px; border:1px solid transparent; font-size:.9rem; }
+    .status .led { width:8px; height:8px; border-radius:50%; flex:none; background:currentColor;
+                   box-shadow:0 0 0 4px color-mix(in srgb, currentColor 22%, transparent); }
+    .status b { font-weight:600; }
+    .status.calm   { background:rgba(63,178,127,.08); border-color:rgba(63,178,127,.22); color:var(--ok); }
+    .status.alarm  { background:rgba(229,87,77,.1);   border-color:rgba(229,87,77,.3);   color:var(--danger); }
+    .status.offline{ background:rgba(224,166,60,.09); border-color:rgba(224,166,60,.26); color:var(--warn); }
+    .status .msg { color:var(--ink); }
+    .status.alarm .led { animation:beat 1.4s ease-in-out infinite; }
+    @keyframes beat { 0%,100%{opacity:1} 50%{opacity:.35} }
+
+    .arm-row { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+    .arm-title { font-family:var(--font-display); font-weight:600; font-size:1rem; }
+    .arm-sub { font-size:.82rem; color:var(--ink-dim); margin-top:3px; }
+    .arm-sub.on  { color:var(--ok); }
+    .arm-sub.off { color:var(--danger); }
+    .toggle { width:52px; height:30px; border-radius:16px; background:var(--surface-2);
+              border:1px solid var(--line); padding:0; position:relative; flex:none; cursor:pointer;
+              transition:background .2s, border-color .2s; }
+    .toggle .knob { position:absolute; top:3px; left:3px; width:22px; height:22px; border-radius:50%;
+                    background:var(--ink-faint); transition:left .2s, background .2s; }
+    .toggle[aria-checked="true"] { background:rgba(63,178,127,.25); border-color:var(--ok); }
+    .toggle[aria-checked="true"] .knob { left:25px; background:var(--ok); }
+
+    .card { background:var(--surface); border:1px solid var(--line); border-radius:var(--r);
+            padding:22px; margin-bottom:16px; }
+    .card-head { display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:15px; }
+    .card-head h2 { font-size:.82rem; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-faint); }
+    .card-head .aside { font-size:.78rem; color:var(--ink-faint); }
+
+    .door { display:flex; align-items:center; gap:18px; }
+    .dial { width:74px; height:74px; border-radius:50%; flex:none; display:grid; place-items:center;
+            position:relative; transition:background .3s, box-shadow .3s; }
+    .dial svg { width:30px; height:30px; display:block; position:relative; z-index:1; }
+    .dial.is-locked   { background:rgba(63,178,127,.12); box-shadow:inset 0 0 0 2px rgba(63,178,127,.45); color:var(--ok); }
+    .dial.is-unlocked { background:rgba(217,164,65,.13); box-shadow:inset 0 0 0 2px rgba(217,164,65,.5); color:var(--brass); }
+    .door-state { font-family:var(--font-display); font-size:1.5rem; font-weight:600; line-height:1.15; }
+    .door-sub { color:var(--ink-dim); font-size:.86rem; margin-top:3px; }
+    .door-actions { display:flex; gap:10px; margin-top:20px; flex-wrap:wrap; }
+    button { padding:10px 17px; font:inherit; font-size:.9rem; font-weight:600; border-radius:9px;
+             border:1px solid transparent; cursor:pointer; transition:filter .15s, transform .06s, background .15s; }
+    button:active { transform:translateY(1px); }
+    button:focus-visible { outline:2px solid var(--brass); outline-offset:2px; }
+    .btn-primary { background:linear-gradient(180deg,#e2b256,#cf9a33); color:#1a1206; }
+    .btn-primary:hover { filter:brightness(1.07); }
+    .btn-ghost { background:var(--surface-2); color:var(--ink); border-color:var(--line); }
+    .btn-ghost:hover { background:#242d3a; }
+    button:disabled { opacity:.42; cursor:default; filter:none; transform:none; }
+    .btn-mini { padding:5px 11px; font-size:.79rem; font-weight:500; border-radius:7px;
+                background:var(--surface-2); color:var(--ink-dim); border:1px solid var(--line); }
+    .btn-mini:hover { color:var(--ink); background:#242d3a; }
+
+    .rows { display:flex; flex-direction:column; }
+    .row { display:flex; align-items:center; gap:12px; padding:11px 0; border-bottom:1px solid var(--line-soft); min-width:0; }
+    .row:last-child { border-bottom:0; padding-bottom:0; }
+    .row:first-child { padding-top:0; }
+    .row-main { flex:1; min-width:0; }
+    .threat-ip { font-family:var(--font-display); font-weight:600; font-size:.95rem; }
+    .attack-tag { display:inline-block; margin-left:8px; padding:1px 8px; border-radius:999px;
+                  font-size:.68rem; font-weight:600; vertical-align:middle; letter-spacing:.02em;
+                  background:rgba(217,164,65,.16); color:var(--brass); }
+    .attack-tag.flood { background:rgba(170,90,200,.18); color:#c070d0; }
+    .row-meta { font-size:.77rem; color:var(--ink-faint); margin-top:1px; }
+    .meter { height:4px; border-radius:2px; background:var(--surface-2); overflow:hidden; margin-top:6px; max-width:160px; }
+    .meter span { display:block; height:100%; background:var(--danger); border-radius:2px; }
+    .empty { color:var(--ink-faint); font-size:.86rem; padding:6px 0; }
+    .threat { border-color:rgba(229,87,77,.3); background:linear-gradient(180deg, rgba(229,87,77,.05), transparent 60%); }
+    .threat .row { border-bottom-color:rgba(229,87,77,.14); }
+
+    @media (max-width:420px) { .dial { width:62px; height:62px; } .door-state { font-size:1.3rem; } }
+    @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <rect x="4" y="10.5" width="16" height="10.5" rx="2.5" fill="#1a1206"/>
+            <path d="M8 10.5V7a4 4 0 0 1 8 0v3.5" stroke="#1a1206" stroke-width="2.4" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <div>
+          <div class="brand-name">SmartLock</div>
+          <div class="brand-sub">Porte d'entree &middot; Residence</div>
+        </div>
+      </div>
+      <a href="/logout">Se deconnecter</a>
+    </header>
+
+    <div id="status" class="status calm">
+      <span class="led"></span>
+      <span class="msg" id="status-msg">Chargement&hellip;</span>
+    </div>
+
+    <section class="card arm-card">
+      <div class="arm-row">
+        <div>
+          <div class="arm-title">S&eacute;curit&eacute; contre attaque mat&eacute;riel 3</div>
+          <div class="arm-sub" id="hw3-sub">&mdash;</div>
+        </div>
+        <button id="hw3-toggle" class="toggle" role="switch" aria-checked="false"
+                aria-label="Sécurité contre attaque matériel 3" onclick="toggleHw3()">
+          <span class="knob"></span>
+        </button>
+      </div>
+    </section>
+
+    <section class="card arm-card">
+      <div class="arm-row">
+        <div>
+          <div class="arm-title">S&eacute;curit&eacute; contre attaque logiciel 3</div>
+          <div class="arm-sub" id="arm-sub">&mdash;</div>
+        </div>
+        <button id="arm-toggle" class="toggle" role="switch" aria-checked="false"
+                aria-label="Sécurité contre attaque logiciel 3" onclick="toggleArm()">
+          <span class="knob"></span>
+        </button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="door">
+        <div id="dial" class="dial is-locked">
+          <svg id="dial-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="10.5" width="16" height="10.5" rx="2.5"/>
+            <path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/>
+          </svg>
+        </div>
+        <div>
+          <div class="door-state" id="door-state">&mdash;</div>
+          <div class="door-sub" id="door-sub">Lecture de l'etat&hellip;</div>
+        </div>
+      </div>
+      <div class="door-actions">
+        <button id="btn-open" class="btn-primary" onclick="setDoor(false)">Ouvrir la porte</button>
+        <button id="btn-lock" class="btn-ghost" onclick="setDoor(true)">Verrouiller</button>
+      </div>
+    </section>
+
+    <section class="card" id="threat-card">
+      <div class="card-head">
+        <h2>Adresses bloquees</h2>
+        <span class="aside" id="threat-aside"></span>
+      </div>
+      <div class="rows" id="blocked"></div>
+    </section>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const mmss = (s) => { s = Math.max(0, Math.round(s)); return Math.floor(s/60) + ":" + String(s%60).padStart(2,"0"); };
+
+    function el(tag, cls, text) {
+      const e = document.createElement(tag);
+      if (cls) e.className = cls;
+      if (text != null) e.textContent = text;
+      return e;
+    }
+
+    async function setDoor(locked) {
+      $("btn-open").disabled = $("btn-lock").disabled = true;
+      await fetch("/api/door", { method:"POST", headers:{"Content-Type":"application/json"},
+                                 body: JSON.stringify({ locked }) });
+      refresh();
+    }
+    async function unlock(ip) {
+      await fetch("/api/unlock", { method:"POST", headers:{"Content-Type":"application/json"},
+                                   body: JSON.stringify({ ip }) });
+      refresh();
+    }
+    let armedState = true;
+    async function toggleArm() {
+      const next = !armedState;
+      await fetch("/api/detection", { method:"POST", headers:{"Content-Type":"application/json"},
+                                      body: JSON.stringify({ armed: next }) });
+      refresh();
+    }
+    function renderArm(armed) {
+      armedState = armed;
+      const t = $("arm-toggle");
+      t.setAttribute("aria-checked", armed ? "true" : "false");
+      const sub = $("arm-sub");
+      sub.className = "arm-sub " + (armed ? "on" : "off");
+      sub.textContent = armed
+        ? "Activée" : "Désactivée";
+    }
+
+    let hw3State = true;
+    async function toggleHw3() {
+      $("hw3-toggle").disabled = true;
+      await fetch("/api/hw3", { method:"POST", headers:{"Content-Type":"application/json"},
+                                body: JSON.stringify({ enabled: !hw3State }) });
+      $("hw3-toggle").disabled = false;
+      refresh();
+    }
+    function renderHw3(enabled, last) {
+      hw3State = enabled;
+      $("hw3-toggle").setAttribute("aria-checked", enabled ? "true" : "false");
+      const sub = $("hw3-sub");
+      sub.className = "arm-sub " + (enabled ? "on" : "off");
+      sub.textContent = enabled
+        ? "Activée" : "Désactivée";
+    }
+
+    function renderStatus(sec) {
+      const box = $("status");
+      if (!sec.service_up) {
+        box.className = "status offline";
+        $("status-msg").innerHTML = "<b>Protection indisponible</b> — la connexion a distance est fermee par precaution.";
+      } else if (!sec.armed) {
+        box.className = "status offline";
+        $("status-msg").innerHTML = "<b>Sécurité contre attaque logiciel 3 désactivée</b>";
+      } else if (sec.under_attack) {
+        const n = sec.blocked_ips.length;
+        box.className = "status alarm";
+        $("status-msg").innerHTML = "<b>Tentatives d'acces bloquees</b> — " + n + " adresse" + (n>1?"s":"") + " verrouillee" + (n>1?"s":"") + ".";
+      } else {
+        box.className = "status calm";
+        $("status-msg").innerHTML = "<b>Tout est normal</b> — aucune adresse bloquee.";
+      }
+    }
+
+    function renderDoor(locked, relockIn, autoMin) {
+      $("dial").className = "dial " + (locked ? "is-locked" : "is-unlocked");
+      $("dial-icon").innerHTML = locked
+        ? '<rect x="4" y="10.5" width="16" height="10.5" rx="2.5"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/>'
+        : '<rect x="4" y="10.5" width="16" height="10.5" rx="2.5"/><path d="M8 10.5V7a4 4 0 0 1 7.8-.9"/>';
+      $("door-state").textContent = locked ? "Verrouillee" : "Ouverte";
+      $("door-sub").textContent = (!locked && relockIn > 0)
+        ? "Verrouillage automatique dans " + mmss(relockIn)
+        : (locked ? "Verrouillage auto · " + autoMin + " min apres ouverture" : "Ouverte");
+      $("btn-open").disabled = !locked;
+      $("btn-lock").disabled = locked;
+    }
+
+    function attackLabel(t) {
+      if (t === "SW1_flood") return "Flood / DoS (SW1)";
+      if (t === "SW3") return "Brute-force (SW3)";
+      return t ? t : "Attaque";
+    }
+    function renderBlocked(list) {
+      const host = $("blocked"), card = $("threat-card");
+      host.textContent = "";
+      card.className = "card" + (list.length ? " threat" : "");
+      $("threat-aside").textContent = list.length ? (list.length + " bloquee" + (list.length>1?"s":"")) : "";
+      if (!list.length) {
+        host.append(el("div","empty","Aucune adresse bloquee. Les tentatives de brute-force sont verrouillees automatiquement."));
+        return;
+      }
+      for (const l of list) {
+        const row = el("div", "row");
+        const main = el("div", "row-main");
+        const idline = el("div", "threat-ip", l.ip);
+        if (l.type) {
+          const tag = el("span", "attack-tag" + (l.type === "SW1_flood" ? " flood" : ""), attackLabel(l.type));
+          idline.append(" "); idline.append(tag);
+        }
+        main.append(idline);
+        main.append(el("div", "row-meta", "Verrouillee — jusqu'au deblocage manuel"));
+        if (l.p != null) {
+          const meter = el("div", "meter");
+          const fill = el("span"); fill.style.width = Math.round(l.p * 100) + "%";
+          meter.append(fill); main.append(meter);
+        }
+        row.append(main);
+        const btn = el("button", "btn-mini", "Debloquer");
+        btn.onclick = () => unlock(l.ip);
+        row.append(btn);
+        host.append(row);
+      }
+    }
+
+    let failed = false;
+    async function refresh() {
+      try {
+        const res = await fetch("/api/lock-state");
+        if (res.status === 401) { window.location = "/login"; return; }
+        const s = await res.json();
+        failed = false;
+        renderStatus(s.security);
+        renderArm(s.security.armed);
+        renderHw3(s.security.hw3, s.security.last_denied);
+        renderDoor(s.door_locked, s.relock_in, s.security.auto_relock_min);
+        renderBlocked(s.security.blocked_ips);
+      } catch {
+        if (!failed) {
+          failed = true;
+          $("status").className = "status offline";
+          $("status-msg").innerHTML = "<b>Serrure injoignable</b> — nouvelle tentative en cours.";
+        }
+      }
+    }
+
+    refresh();
+    setInterval(refresh, 2000);
+  </script>
+</body>
+</html>
