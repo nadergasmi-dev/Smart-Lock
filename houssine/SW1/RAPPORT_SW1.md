@@ -248,12 +248,40 @@ sudo python3 detect_block.py --unblock <IP_PC1>
 | Les 5 scripts se compilent (pas d'erreur de syntaxe) | ✅ fait | `py_compile` sur les 5 |
 | Pipeline ML (générer → entraîner → sauvegarder le modèle) | ✅ fait | exécuté sur dataset synthétique, métriques affichées |
 | Logique de détection par IP (bon attaquant bloqué, légitime + whitelist épargnés, déblocage) | ✅ fait | testée en local avec un modèle jouet et 3 IP simulées |
-| `attack_flood.py` ouvre bien des connexions en masse | ⚠️ à confirmer | `--help` OK ; run réel à faire (local 127.0.0.1 ou vrai Pi) |
-| Capture réseau réelle (`collect_features.py`) | ⛔ banc requis | nécessite scapy + root + trafic réel sur le Pi |
-| Blocage iptables réel + alerte MQTT + dashboard | ⛔ banc requis | nécessite le Pi et le dashboard du trinôme |
-| Vrai dataset et vraies métriques du modèle | ⛔ banc requis | dépend des captures du banc |
+| `attack_flood.py` ouvre bien des connexions en masse | ✅ fait (banc 26/11/2026) | ~357–638 conn/s réelles vers le broker MQTT du Pi |
+| Capture réseau réelle (`collect_features.py`) | ✅ fait (banc 26/11/2026) | 112 fenêtres `normal` + 92 `flood` sur `wlan0` → `dataset_sw1.csv` |
+| Blocage iptables réel + alerte MQTT + dashboard | ✅ fait (banc 26/11/2026) | IP attaquante `DROP` iptables, bandeau rouge + déblocage depuis le téléphone |
+| Vrai dataset et vraies métriques du modèle | ✅ fait (banc 26/11/2026) | voir §6.1 ci-dessous |
 
-**En clair** : toute la partie « cerveau » (attaque + ML + logique de défense) est écrite et validée hors-ligne ; il reste à **exécuter sur le Pi** pour produire les vraies données, le vrai modèle, et la démo filmée.
+**En clair** : la partie « cerveau » (attaque + ML + logique de défense) **et** la démo complète sur le banc sont désormais validées — résultats réels en §6.1.
+
+### 6.1 Résultats réels du banc (26/11/2026)
+
+**Montage** : Pi `10.224.145.51` (cible + défense, interface `wlan0`), PC attaquant `10.224.145.233`, hotspot « Android », passerelle `10.224.145.168`. Le serveur web du dashboard tourne sur le **port 8000**, donc captures et détection lancées avec `--ports 1883,8000`.
+
+**Dataset réel** (`dataset_sw1.csv`, remplace le synthétique) :
+
+| Classe | Fenêtres | conn/s max | paquets/s max |
+|---|---|---|---|
+| normal | 112 | 3,0 | 20 |
+| flood | 92 | 287,0 | 1404 |
+
+**Modèle Random Forest** entraîné sur ces données :
+
+| Mesure | Valeur |
+|---|---|
+| Exactitude (test, 51 fenêtres) | **88,2 %** |
+| F1 normal / flood | 0,893 / 0,870 |
+| Matrice de confusion `[[vrai normal], [vrai flood]]` | `[[25, 3], [3, 20]]` |
+| F1 validation croisée (5 folds) | **0,731 ± 0,148** |
+| Feature dominante | `paquets/s` (moy 0,27 + std 0,26 + max 0,22 ≈ 75 %) |
+
+**Démo de la contre-mesure** : flood MQTT depuis le PC → le détecteur classe `10.224.145.233` à **proba 1,000**, **latence de détection ~4,6 s** (≈ la taille de fenêtre, soit le minimum atteignable) → `iptables -I INPUT -s 10.224.145.233 -j DROP` réel → bandeau rouge + IP listée sur le dashboard → déblocage depuis le téléphone (`smartlock/admin/unlock`), qui retire la règle iptables.
+
+**Limites observées (à assumer dans le rapport)** :
+- **Faux positif** sur un appareil tiers à faible trafic (MAC aléatoire, pas l'ESP) : classé flood jusqu'à proba 0,99, même à seuil 0,90. Contourné par liste blanche pour la démo. Correctif réel : dataset plus riche (flood lent, plusieurs appareils « normal ») ou ne classer que les IP dépassant un plancher d'activité. Cohérent avec le F1 CV modeste (0,73 ± 0,15).
+- **Pi en tout-nftables** (Debian récent) : le binaire `iptables` était absent, installé via le paquet `iptables` (surcouche `iptables-nft`) ; le script fonctionne alors sans modification.
+- **Couplage dans `detect_block.py`** : l'alerte dashboard n'est publiée **qu'après** un blocage iptables réussi — un blocage en échec passe donc inaperçu côté dashboard. À améliorer (alerter même en cas d'échec du blocage).
 
 ---
 
@@ -263,7 +291,7 @@ sudo python3 detect_block.py --unblock <IP_PC1>
 |---|---|---|
 | PC1 (attaque) | *(aucun)* | `attack_flood.py` n'utilise que la stdlib |
 | PC (pipeline ML) | `scikit-learn pandas numpy joblib` | `make_sample_dataset.py`, `train_rf.py` |
-| Pi (défense) | `scapy scikit-learn pandas joblib` + **root** | `collect_features.py`, `detect_block.py` |
+| Pi (défense) | `scapy scikit-learn pandas joblib iptables` + **root** | `collect_features.py`, `detect_block.py` |
 | Pi (alerte dashboard) | `paho-mqtt` *(optionnel)* | alertes + déblocage MQTT |
 
 Environnement validé de mon côté : Python 3.13.5, scikit-learn 1.6.1, pandas 2.2.3, numpy 2.1.3.
@@ -274,7 +302,7 @@ Environnement validé de mon côté : Python 3.13.5, scikit-learn 1.6.1, pandas 
 
 - **Topics MQTT** (alignés sur le dashboard) : mes alertes sortent sur `smartlock/alerts` et j'écoute `smartlock/admin/unlock` (bandeau rouge + bouton « Débloquer »).
 - **Ports réels** : adapter `--ports` et `--port` au vrai port du serveur web (80 ou 5000).
-- **Pipeline ML commun** : SW3 (brute-force, régression logistique) et HW3 (brownout, Isolation Forest) suivent la **même structure** (fenêtre → features → modèle → dashboard). On peut factoriser la collecte et l'affichage.
+- **Pipeline ML commun** : SW1 (flood, Random Forest) et SW3 (brute-force, régression logistique) suivent la **même structure** (fenêtre → features → modèle → dashboard). On peut factoriser la collecte et l'affichage. *(HW3 s'est finalement fait par règle — clé secrète de badge — et non par IA.)*
 - **Whitelist** : se mettre d'accord sur les IP à ne jamais bloquer (Pi, passerelle, postes admin).
 
 ---
@@ -290,6 +318,8 @@ Environnement validé de mon côté : Python 3.13.5, scikit-learn 1.6.1, pandas 
 | L'attaquant n'est pas bloqué | seuil trop haut, ou fenêtre non remplie | baisser `--threshold`, laisser tourner ≥ `--window` secondes |
 | Le Pi se bloque lui-même | IP manquante en whitelist | ajouter l'IP à `--whitelist` |
 | Alertes MQTT absentes | `paho-mqtt` absent ou `--mqtt` oublié | installer paho-mqtt et passer `--mqtt <IP_BROKER>` |
+| `No such file or directory: 'iptables'` | Pi en nftables, `iptables` non installé | `sudo apt-get install -y iptables` (surcouche iptables-nft) |
+| Alerte dashboard muette alors que l'IP est détectée | blocage iptables en échec (pas d'alerte sans blocage réussi) | corriger la cause du blocage ; l'alerte repart une fois le `DROP` appliqué |
 
 ---
 
@@ -301,6 +331,6 @@ Environnement validé de mon côté : Python 3.13.5, scikit-learn 1.6.1, pandas 
 - [x] Détection temps réel + blocage/déblocage IP (`detect_block.py`)
 - [x] Outil de test hors-ligne (`make_sample_dataset.py`)
 - [x] Documentation (`README.md`, `RAPPORT_SW1.md`)
-- [ ] **Vrai dataset étiqueté** capturé sur le banc (`dataset_sw1.csv`)
-- [ ] **Vrai modèle** entraîné + métriques réelles notées
-- [ ] **Démo** exécutée (attaque → détectée → bloquée → rétablie) + alerte dashboard
+- [x] **Vrai dataset étiqueté** capturé sur le banc (`dataset_sw1.csv`) — 112 normal + 92 flood
+- [x] **Vrai modèle** entraîné + métriques réelles notées (§6.1 : 88,2 % test, F1 CV 0,73 ± 0,15)
+- [x] **Démo** exécutée (attaque → détectée → bloquée → rétablie) + alerte dashboard
