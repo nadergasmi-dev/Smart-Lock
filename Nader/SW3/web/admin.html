@@ -8,13 +8,14 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
   <style>
-    /* Serrure connectee : laiton chaud sur ardoise profonde. Dashboard minimal :
-       bandeau securite + porte + adresses bloquees. */
+    /* Serrure connectee : laiton chaud sur ardoise profonde. Dashboard :
+       etat global + porte + defenses nommees (SW1/SW3/HW1/HW3) + alertes + adresses bloquees. */
     :root {
       --bg:#0e1116; --surface:#161b23; --surface-2:#1d2430; --line:#2a3340; --line-soft:#222a35;
       --ink:#eef2f7; --ink-dim:#9aa6b6; --ink-faint:#6b7889;
       --brass:#d9a441; --brass-dim:#8a6420;
       --ok:#3fb27f; --warn:#e0a63c; --danger:#e5574d;
+      --sw1:#c070d0; --sw3:#e5574d; --hw1:#d9a441; --hw3:#64b6d8;
       --font-display:"Space Grotesk", ui-sans-serif, system-ui, sans-serif;
       --font-body:"Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
       --r:14px; color-scheme: dark;
@@ -51,8 +52,6 @@
     .status.alarm .led { animation:beat 1.4s ease-in-out infinite; }
     @keyframes beat { 0%,100%{opacity:1} 50%{opacity:.35} }
 
-    .arm-row { display:flex; align-items:center; justify-content:space-between; gap:16px; }
-    .arm-title { font-family:var(--font-display); font-weight:600; font-size:1rem; }
     .arm-sub { font-size:.82rem; color:var(--ink-dim); margin-top:3px; }
     .arm-sub.on  { color:var(--ok); }
     .arm-sub.off { color:var(--danger); }
@@ -63,6 +62,7 @@
                     background:var(--ink-faint); transition:left .2s, background .2s; }
     .toggle[aria-checked="true"] { background:rgba(63,178,127,.25); border-color:var(--ok); }
     .toggle[aria-checked="true"] .knob { left:25px; background:var(--ok); }
+    .toggle:disabled { opacity:.5; cursor:default; }
 
     .card { background:var(--surface); border:1px solid var(--line); border-radius:var(--r);
             padding:22px; margin-bottom:16px; }
@@ -92,6 +92,40 @@
                 background:var(--surface-2); color:var(--ink-dim); border:1px solid var(--line); }
     .btn-mini:hover { color:var(--ink); background:#242d3a; }
 
+    /* --- Defenses --- */
+    .def { padding:17px 0; border-bottom:1px solid var(--line-soft); }
+    .def:first-child { padding-top:0; }
+    .def:last-child  { border-bottom:0; padding-bottom:0; }
+    .def-row { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; }
+    .def-main { min-width:0; }
+    .def-title { font-family:var(--font-display); font-weight:600; font-size:.98rem; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .def-desc { font-size:.82rem; color:var(--ink-dim); margin-top:4px; }
+    .def-state { font-size:.82rem; margin-top:7px; font-weight:500; }
+    .def-state.on  { color:var(--ok); }
+    .def-state.off { color:var(--danger); }
+    .code-tag { display:inline-block; padding:2px 8px; border-radius:999px; font-family:var(--font-display);
+                font-size:.64rem; font-weight:700; letter-spacing:.05em; vertical-align:middle; }
+    .code-tag.sw1 { background:rgba(192,112,208,.16); color:var(--sw1); }
+    .code-tag.sw3 { background:rgba(229,87,77,.15);  color:var(--sw3); }
+    .code-tag.hw1 { background:rgba(217,164,65,.16); color:var(--hw1); }
+    .code-tag.hw3 { background:rgba(100,182,216,.16); color:var(--hw3); }
+    .def-states { display:flex; gap:8px; flex-wrap:wrap; margin-top:11px; }
+    .chip { font-size:.75rem; padding:4px 10px; border-radius:8px; background:var(--surface-2);
+            color:var(--ink-dim); border:1px solid var(--line-soft); }
+    .chip.hot { background:rgba(229,87,77,.12); color:var(--danger); border-color:rgba(229,87,77,.3); font-weight:600; }
+    .chip.off { color:var(--ink-faint); }
+
+    /* --- Alertes recentes --- */
+    .alert-row { display:flex; align-items:center; gap:13px; padding:11px 0; border-bottom:1px solid var(--line-soft); }
+    .alert-row:last-child { border-bottom:0; padding-bottom:0; }
+    .alert-row:first-child { padding-top:0; }
+    .alert-ic { width:32px; height:32px; border-radius:9px; flex:none; display:grid; place-items:center; font-size:1rem; }
+    .alert-ic.hw1 { background:rgba(217,164,65,.16); }
+    .alert-ic.hw3 { background:rgba(100,182,216,.16); }
+    .alert-main { flex:1; min-width:0; }
+    .alert-title { font-weight:600; font-size:.92rem; }
+    .alert-meta { font-size:.77rem; color:var(--ink-faint); margin-top:1px; }
+
     .rows { display:flex; flex-direction:column; }
     .row { display:flex; align-items:center; gap:12px; padding:11px 0; border-bottom:1px solid var(--line-soft); min-width:0; }
     .row:last-child { border-bottom:0; padding-bottom:0; }
@@ -100,8 +134,8 @@
     .threat-ip { font-family:var(--font-display); font-weight:600; font-size:.95rem; }
     .attack-tag { display:inline-block; margin-left:8px; padding:1px 8px; border-radius:999px;
                   font-size:.68rem; font-weight:600; vertical-align:middle; letter-spacing:.02em;
-                  background:rgba(217,164,65,.16); color:var(--brass); }
-    .attack-tag.flood { background:rgba(170,90,200,.18); color:#c070d0; }
+                  background:rgba(229,87,77,.15); color:var(--sw3); }
+    .attack-tag.flood { background:rgba(192,112,208,.18); color:var(--sw1); }
     .row-meta { font-size:.77rem; color:var(--ink-faint); margin-top:1px; }
     .meter { height:4px; border-radius:2px; background:var(--surface-2); overflow:hidden; margin-top:6px; max-width:160px; }
     .meter span { display:block; height:100%; background:var(--danger); border-radius:2px; }
@@ -136,32 +170,7 @@
       <span class="msg" id="status-msg">Chargement&hellip;</span>
     </div>
 
-    <section class="card arm-card">
-      <div class="arm-row">
-        <div>
-          <div class="arm-title">S&eacute;curit&eacute; contre attaque mat&eacute;riel 3</div>
-          <div class="arm-sub" id="hw3-sub">&mdash;</div>
-        </div>
-        <button id="hw3-toggle" class="toggle" role="switch" aria-checked="false"
-                aria-label="Sécurité contre attaque matériel 3" onclick="toggleHw3()">
-          <span class="knob"></span>
-        </button>
-      </div>
-    </section>
-
-    <section class="card arm-card">
-      <div class="arm-row">
-        <div>
-          <div class="arm-title">S&eacute;curit&eacute; contre attaque logiciel 3</div>
-          <div class="arm-sub" id="arm-sub">&mdash;</div>
-        </div>
-        <button id="arm-toggle" class="toggle" role="switch" aria-checked="false"
-                aria-label="Sécurité contre attaque logiciel 3" onclick="toggleArm()">
-          <span class="knob"></span>
-        </button>
-      </div>
-    </section>
-
+    <!-- Porte -->
     <section class="card">
       <div class="door">
         <div id="dial" class="dial is-locked">
@@ -181,9 +190,89 @@
       </div>
     </section>
 
+    <!-- Defenses nommees -->
+    <section class="card">
+      <div class="card-head">
+        <h2>D&eacute;fenses de s&eacute;curit&eacute;</h2>
+        <span class="aside">4 attaques couvertes</span>
+      </div>
+
+      <!-- SW1 : deni de service / flood (detecteur detect_block.py sur le Pi) -->
+      <div class="def">
+        <div class="def-row">
+          <div class="def-main">
+            <div class="def-title">D&eacute;ni de service &mdash; flood <span class="code-tag sw1">SW1</span></div>
+            <div class="def-desc">Un d&eacute;tecteur IA sur le Pi rep&egrave;re les adresses qui inondent le service (MQTT / web) et les bloque (iptables).</div>
+            <div class="def-state" id="sw1-sub">&mdash;</div>
+          </div>
+          <button id="sw1-toggle" class="toggle" role="switch" aria-checked="false"
+                  aria-label="Détection SW1 (déni de service)" onclick="toggleSw1()">
+            <span class="knob"></span>
+          </button>
+        </div>
+        <div class="def-states"><span class="chip" id="sw1-chip">&mdash;</span></div>
+      </div>
+
+      <!-- SW3 : force brute du login (detecteur sw3_detector.py sur le Pi) -->
+      <div class="def">
+        <div class="def-row">
+          <div class="def-main">
+            <div class="def-title">Force brute du login <span class="code-tag sw3">SW3</span></div>
+            <div class="def-desc">Un d&eacute;tecteur IA rep&egrave;re les rafales d'essais de mot de passe et verrouille l'adresse fautive (refus avant toute v&eacute;rification).</div>
+            <div class="def-state" id="sw3-sub">&mdash;</div>
+          </div>
+          <button id="sw3-toggle" class="toggle" role="switch" aria-checked="false"
+                  aria-label="Détection SW3 (force brute)" onclick="toggleSw3()">
+            <span class="knob"></span>
+          </button>
+        </div>
+        <div class="def-states"><span class="chip" id="sw3-chip">&mdash;</span></div>
+      </div>
+
+      <!-- HW1 : injection UART -->
+      <div class="def">
+        <div class="def-row">
+          <div class="def-main">
+            <div class="def-title">Injection de commandes UART <span class="code-tag hw1">HW1</span></div>
+            <div class="def-desc">Un dialogue authentifi&eacute; (d&eacute;fi&ndash;r&eacute;ponse) est exig&eacute; sur le port s&eacute;rie de service avant toute ouverture.</div>
+            <div class="def-state" id="hw1-sub">&mdash;</div>
+          </div>
+          <button id="hw1-toggle" class="toggle" role="switch" aria-checked="false"
+                  aria-label="Protection contre l'injection UART (HW1)" onclick="toggleHw1()">
+            <span class="knob"></span>
+          </button>
+        </div>
+      </div>
+
+      <!-- HW3 : clonage de badge -->
+      <div class="def">
+        <div class="def-row">
+          <div class="def-main">
+            <div class="def-title">Clonage de badge RFID <span class="code-tag hw3">HW3</span></div>
+            <div class="def-desc">Le lecteur exige la cl&eacute; secr&egrave;te du badge&nbsp;: une carte recopi&eacute;e avec la cl&eacute; d'usine est refus&eacute;e.</div>
+            <div class="def-state" id="hw3-sub">&mdash;</div>
+          </div>
+          <button id="hw3-toggle" class="toggle" role="switch" aria-checked="false"
+                  aria-label="Protection contre le clonage de badge (HW3)" onclick="toggleHw3()">
+            <span class="knob"></span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Alertes materielles recentes (HW1 / HW3) -->
+    <section class="card" id="alerts-card">
+      <div class="card-head">
+        <h2>Alertes r&eacute;centes</h2>
+        <span class="aside" id="alerts-aside"></span>
+      </div>
+      <div class="rows" id="alerts"></div>
+    </section>
+
+    <!-- Adresses bloquees (reseau : SW1 flood + SW3 brute-force) -->
     <section class="card" id="threat-card">
       <div class="card-head">
-        <h2>Adresses bloquees</h2>
+        <h2>Adresses bloqu&eacute;es</h2>
         <span class="aside" id="threat-aside"></span>
       </div>
       <div class="rows" id="blocked"></div>
@@ -193,6 +282,7 @@
   <script>
     const $ = (id) => document.getElementById(id);
     const mmss = (s) => { s = Math.max(0, Math.round(s)); return Math.floor(s/60) + ":" + String(s%60).padStart(2,"0"); };
+    const hms  = (ts) => new Date(ts * 1000).toLocaleTimeString("fr-FR");
 
     function el(tag, cls, text) {
       const e = document.createElement(tag);
@@ -201,69 +291,13 @@
       return e;
     }
 
+    // --- Porte ------------------------------------------------------------
     async function setDoor(locked) {
       $("btn-open").disabled = $("btn-lock").disabled = true;
       await fetch("/api/door", { method:"POST", headers:{"Content-Type":"application/json"},
                                  body: JSON.stringify({ locked }) });
       refresh();
     }
-    async function unlock(ip) {
-      await fetch("/api/unlock", { method:"POST", headers:{"Content-Type":"application/json"},
-                                   body: JSON.stringify({ ip }) });
-      refresh();
-    }
-    let armedState = true;
-    async function toggleArm() {
-      const next = !armedState;
-      await fetch("/api/detection", { method:"POST", headers:{"Content-Type":"application/json"},
-                                      body: JSON.stringify({ armed: next }) });
-      refresh();
-    }
-    function renderArm(armed) {
-      armedState = armed;
-      const t = $("arm-toggle");
-      t.setAttribute("aria-checked", armed ? "true" : "false");
-      const sub = $("arm-sub");
-      sub.className = "arm-sub " + (armed ? "on" : "off");
-      sub.textContent = armed
-        ? "Activée" : "Désactivée";
-    }
-
-    let hw3State = true;
-    async function toggleHw3() {
-      $("hw3-toggle").disabled = true;
-      await fetch("/api/hw3", { method:"POST", headers:{"Content-Type":"application/json"},
-                                body: JSON.stringify({ enabled: !hw3State }) });
-      $("hw3-toggle").disabled = false;
-      refresh();
-    }
-    function renderHw3(enabled, last) {
-      hw3State = enabled;
-      $("hw3-toggle").setAttribute("aria-checked", enabled ? "true" : "false");
-      const sub = $("hw3-sub");
-      sub.className = "arm-sub " + (enabled ? "on" : "off");
-      sub.textContent = enabled
-        ? "Activée" : "Désactivée";
-    }
-
-    function renderStatus(sec) {
-      const box = $("status");
-      if (!sec.service_up) {
-        box.className = "status offline";
-        $("status-msg").innerHTML = "<b>Protection indisponible</b> — la connexion a distance est fermee par precaution.";
-      } else if (!sec.armed) {
-        box.className = "status offline";
-        $("status-msg").innerHTML = "<b>Sécurité contre attaque logiciel 3 désactivée</b>";
-      } else if (sec.under_attack) {
-        const n = sec.blocked_ips.length;
-        box.className = "status alarm";
-        $("status-msg").innerHTML = "<b>Tentatives d'acces bloquees</b> — " + n + " adresse" + (n>1?"s":"") + " verrouillee" + (n>1?"s":"") + ".";
-      } else {
-        box.className = "status calm";
-        $("status-msg").innerHTML = "<b>Tout est normal</b> — aucune adresse bloquee.";
-      }
-    }
-
     function renderDoor(locked, relockIn, autoMin) {
       $("dial").className = "dial " + (locked ? "is-locked" : "is-unlocked");
       $("dial-icon").innerHTML = locked
@@ -277,10 +311,101 @@
       $("btn-lock").disabled = locked;
     }
 
+    // --- Interrupteurs de defense ----------------------------------------
+    function setToggle(id, on) { $(id).setAttribute("aria-checked", on ? "true" : "false"); }
+    function setState(id, on)  {
+      const e = $(id); e.className = "def-state " + (on ? "on" : "off");
+      e.textContent = on ? "Protection active" : "Protection desactivee (vulnerable)";
+    }
+
+    let sw1State = true, sw3State = true;
+    async function toggleSw1() {
+      $("sw1-toggle").disabled = true;
+      await fetch("/api/sw1", { method:"POST", headers:{"Content-Type":"application/json"},
+                                body: JSON.stringify({ armed: !sw1State }) });
+      $("sw1-toggle").disabled = false;
+      refresh();
+    }
+    async function toggleSw3() {
+      $("sw3-toggle").disabled = true;
+      await fetch("/api/sw3", { method:"POST", headers:{"Content-Type":"application/json"},
+                                body: JSON.stringify({ armed: !sw3State }) });
+      $("sw3-toggle").disabled = false;
+      refresh();
+    }
+    function netState(id, on) {
+      const e = $(id); e.className = "def-state " + (on ? "on" : "off");
+      e.textContent = on ? "Detection active" : "Detection desactivee (vulnerable)";
+    }
+
+    let hw1State = true;
+    async function toggleHw1() {
+      $("hw1-toggle").disabled = true;
+      await fetch("/api/hw1", { method:"POST", headers:{"Content-Type":"application/json"},
+                                body: JSON.stringify({ enabled: !hw1State }) });
+      $("hw1-toggle").disabled = false;
+      refresh();
+    }
+
+    let hw3State = true;
+    async function toggleHw3() {
+      $("hw3-toggle").disabled = true;
+      await fetch("/api/hw3", { method:"POST", headers:{"Content-Type":"application/json"},
+                                body: JSON.stringify({ enabled: !hw3State }) });
+      $("hw3-toggle").disabled = false;
+      refresh();
+    }
+
+    function chip(id, name, n, armed) {
+      const c = $(id);
+      if (!armed)   { c.className = "chip off"; c.textContent = name + " : detection off"; return; }
+      if (n > 0)    { c.className = "chip hot"; c.textContent = name + " : " + n + " bloquee" + (n>1?"s":""); }
+      else          { c.className = "chip";     c.textContent = name + " : aucune menace"; }
+    }
+    function renderNet(sec) {
+      sw1State = sec.sw1_armed; sw3State = sec.sw3_armed;
+      setToggle("sw1-toggle", sec.sw1_armed); netState("sw1-sub", sec.sw1_armed);
+      setToggle("sw3-toggle", sec.sw3_armed); netState("sw3-sub", sec.sw3_armed);
+      const ips = sec.blocked_ips || [];
+      const nsw1 = ips.filter(x => x.type === "SW1_flood").length;
+      const nsw3 = ips.length - nsw1;   // SW3 (brute-force) ou non typee
+      chip("sw1-chip", "Flood",       nsw1, sec.sw1_armed);
+      chip("sw3-chip", "Brute-force", nsw3, sec.sw3_armed);
+    }
+    function renderHw1(enabled) { hw1State = enabled; setToggle("hw1-toggle", enabled); setState("hw1-sub", enabled); }
+    function renderHw3(enabled) { hw3State = enabled; setToggle("hw3-toggle", enabled); setState("hw3-sub", enabled); }
+
+    // --- Alertes materielles (HW1 / HW3) ---------------------------------
+    function denialLabel(reason) {
+      if (reason === "uart_injection") return { t:"Injection UART bloquee",   w:"Port serie de service · HW1", cls:"hw1", ic:"🔌" };
+      if (reason === "clone_card")     return { t:"Badge clone refuse",        w:"Lecteur RFID · HW3",          cls:"hw3", ic:"💳" };
+      return                                  { t:"Badge inconnu refuse",      w:"Lecteur RFID · HW3",          cls:"hw3", ic:"💳" };
+    }
+    function renderDenied(list) {
+      const host = $("alerts");
+      host.textContent = "";
+      $("alerts-aside").textContent = list.length ? (list.length + " événement" + (list.length>1?"s":"")) : "";
+      if (!list.length) {
+        host.append(el("div","empty","Aucune tentative materielle detectee. Les injections UART (HW1) et badges clones (HW3) apparaitront ici."));
+        return;
+      }
+      for (const d of list) {
+        const L = denialLabel(d.reason);
+        const row = el("div", "alert-row");
+        row.append(el("div", "alert-ic " + L.cls, L.ic));
+        const main = el("div", "alert-main");
+        main.append(el("div", "alert-title", L.t));
+        main.append(el("div", "alert-meta", L.w + " · " + hms(d.ts)));
+        row.append(main);
+        host.append(row);
+      }
+    }
+
+    // --- Adresses bloquees (reseau) --------------------------------------
     function attackLabel(t) {
       if (t === "SW1_flood") return "Flood / DoS (SW1)";
-      if (t === "SW3") return "Brute-force (SW3)";
-      return t ? t : "Attaque";
+      if (t === "SW3") return "Force brute (SW3)";
+      return t ? t : "Attaque reseau";
     }
     function renderBlocked(list) {
       const host = $("blocked"), card = $("threat-card");
@@ -288,7 +413,7 @@
       card.className = "card" + (list.length ? " threat" : "");
       $("threat-aside").textContent = list.length ? (list.length + " bloquee" + (list.length>1?"s":"")) : "";
       if (!list.length) {
-        host.append(el("div","empty","Aucune adresse bloquee. Les tentatives de brute-force sont verrouillees automatiquement."));
+        host.append(el("div","empty","Aucune adresse bloquee. Les floods (SW1) et le brute-force (SW3) sont verrouilles automatiquement."));
         return;
       }
       for (const l of list) {
@@ -313,7 +438,39 @@
         host.append(row);
       }
     }
+    async function unlock(ip) {
+      await fetch("/api/unlock", { method:"POST", headers:{"Content-Type":"application/json"},
+                                   body: JSON.stringify({ ip }) });
+      refresh();
+    }
 
+    // --- Bandeau d'etat global -------------------------------------------
+    function renderStatus(s) {
+      const sec = s.security, box = $("status");
+      const denied = sec.denied || [];
+      const recentHw = denied.length && (s.now - denied[0].ts) < 20;   // detection materielle < 20 s
+      if (!sec.service_up) {
+        box.className = "status offline";
+        $("status-msg").innerHTML = "<b>Protection indisponible</b> — la connexion a distance est fermee par precaution.";
+      } else if (sec.under_attack) {
+        const n = sec.blocked_ips.length;
+        box.className = "status alarm";
+        $("status-msg").innerHTML = "<b>Attaque reseau bloquee</b> — " + n + " adresse" + (n>1?"s":"") + " verrouillee" + (n>1?"s":"") + ".";
+      } else if (recentHw) {
+        const L = denialLabel(denied[0].reason);
+        box.className = "status alarm";
+        $("status-msg").innerHTML = "<b>" + L.t + "</b> — " + L.w + ".";
+      } else if (!sec.sw1_armed || !sec.sw3_armed) {
+        box.className = "status offline";
+        const off = [!sec.sw1_armed ? "SW1" : null, !sec.sw3_armed ? "SW3" : null].filter(Boolean).join(" + ");
+        $("status-msg").innerHTML = "<b>Detection desactivee</b> : " + off + ".";
+      } else {
+        box.className = "status calm";
+        $("status-msg").innerHTML = "<b>Tout est normal</b> — aucune menace en cours.";
+      }
+    }
+
+    // --- Rafraichissement -------------------------------------------------
     let failed = false;
     async function refresh() {
       try {
@@ -321,11 +478,14 @@
         if (res.status === 401) { window.location = "/login"; return; }
         const s = await res.json();
         failed = false;
-        renderStatus(s.security);
-        renderArm(s.security.armed);
-        renderHw3(s.security.hw3, s.security.last_denied);
-        renderDoor(s.door_locked, s.relock_in, s.security.auto_relock_min);
-        renderBlocked(s.security.blocked_ips);
+        const sec = s.security;
+        renderStatus(s);
+        renderNet(sec);
+        renderHw1(sec.hw1);
+        renderHw3(sec.hw3);
+        renderDoor(s.door_locked, s.relock_in, sec.auto_relock_min);
+        renderDenied(sec.denied || []);
+        renderBlocked(sec.blocked_ips || []);
       } catch {
         if (!failed) {
           failed = true;

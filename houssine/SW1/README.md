@@ -10,7 +10,8 @@ Première brique de ma part (SW1). Scripts :
 | `collect_features.py` | **Raspberry Pi** (cible) | Sniffe le trafic, calcule les features par fenêtre glissante, écrit un **CSV étiqueté** `normal`/`flood` |
 | `make_sample_dataset.py` | n'importe où | Génère un CSV **synthétique** pour tester le pipeline avant d'avoir les vraies captures |
 | `train_rf.py` | n'importe où (poste d'analyse) | Entraîne le **Random Forest** sur le CSV étiqueté, évalue, sauvegarde `rf_sw1.joblib` |
-| `detect_block.py` | **Raspberry Pi** (cible) | Détection temps réel **par IP source** + **blocage iptables** + alerte dashboard (MQTT) + déblocage manuel |
+| `detect_block.py` | **Raspberry Pi** (cible) | Détection temps réel **par IP source** + **blocage iptables** + alerte dashboard (MQTT) + bascule ON/OFF (`smartlock/admin/sw1`) + déblocage manuel |
+| `sw1_latency.py` | **PC1** | Moniteur de latence du serveur web : **preuve du déni de service** (latence qui explose / timeouts pendant l'attaque) |
 
 > ⚠️ **Banc de test isolé uniquement, sur vos propres cartes.** Ne jamais lancer ces scripts contre un réseau ou une machine tiers.
 
@@ -42,7 +43,15 @@ python attack_flood.py --target <IP_DU_PI> --mode both --duration 20
 
 # Montée progressive de 10 à 300 threads (dataset plus riche)
 python attack_flood.py --target <IP_DU_PI> --mode mqtt --ramp 10:300 --duration 30
+
+# SLOWLORIS : garde des centaines de connexions ouvertes sur le dashboard (port 8000)
+# -> épuise les threads du serveur (ThreadingHTTPServer) -> déni de service TOTAL
+#    (le dashboard devient complètement injoignable : timeouts)
+python attack_flood.py --target <IP_DU_PI> --mode hold --port 8000 --threads 600 --duration 40
 ```
+
+> Note ports : le serveur web du projet écoute sur **8000**. Pour un flood web, utiliser
+> `--mode web --port 8000` (ou `--mode both --port 8000`). Le détecteur surveille `1883,8000`.
 
 En fin de run, le script affiche le nombre de connexions ouvertes et le débit (~conn/s).
 
@@ -139,3 +148,59 @@ Alertes MQTT publiées sur `smartlock/alerts` (JSON `{type, ip, p, latence_s, ts
 3. `detect_block.py` tourne sur le Pi ; lancer `attack_flood.py` depuis PC1 → l'IP de PC1 est **détectée et bloquée**, l'appli légitime repasse ; déblocage depuis le dashboard.
 
 Détail complet dans [`../Plan_SW1_HW1.md`](../Plan_SW1_HW1.md).
+
+---
+
+## 6. Intégration dashboard + service (découplage SW1 / SW3)
+
+SW1 (flood) et SW3 (brute-force) sont **deux détections indépendantes**, chacune avec son
+**propre bouton ON/OFF** sur le dashboard et son propre script sur le Pi :
+
+| | SW1 — Déni de service (flood) | SW3 — Force brute du login |
+|---|---|---|
+| Script Pi | `detect_block.py` (service **`smartlock-sw1`**) | `sw3_detector.py` (service `smartlock-detector`) |
+| Topic ON/OFF | `smartlock/admin/sw1` | `smartlock/admin/detection` |
+| Endpoint serveur | `POST /api/sw1` | `POST /api/sw3` |
+| Bouton dashboard | « Déni de service — flood » | « Force brute du login » |
+
+- Le détecteur SW1 s'abonne à `smartlock/admin/sw1` : **ON** = il bloque, **OFF** = il **observe
+  sans bloquer** (log `[OBSERVE] ... proba=1.000`) — c'est la démo « avec / sans sécurité ».
+- Le serveur publie l'état en **message retenu** : le détecteur retrouve le bon état à chaque démarrage.
+
+**Installation en service systemd** (démarre au boot, redémarre si crash), via l'installateur
+`Nader/SW3/installer_services.sh` qui crée aussi `smartlock-sw1` :
+
+```bash
+# sur le Pi, après avoir copié detect_block.py + rf_sw1.joblib dans ~/smartlock/
+sudo bash ~/smartlock/installer_services.sh
+```
+
+Le service tourne en **root** (sniff scapy + iptables) avec le python du venv (qui a scapy,
+scikit-learn, joblib, paho). Paramètres clés dans l'installateur : `SW1_IFACE` (défaut `wlan0`),
+`SW1_PORTS` (défaut `1883,8000`), `SW1_WHITELIST` (Pi + passerelle + ESP32, à adapter au réseau).
+
+```bash
+# vérifier / suivre le détecteur
+sudo systemctl status smartlock-sw1
+sudo journalctl -u smartlock-sw1 -f
+```
+
+## 7. Preuve du déni de service (moniteur de latence)
+
+`sw1_latency.py` mesure en continu le temps de réponse du serveur web → il **montre l'impact**
+du flood (la détection, elle, prouve qu'on repère l'attaque ; le moniteur prouve qu'elle *fait mal*).
+
+```bash
+# Terminal A : moniteur (laisser tourner)
+python sw1_latency.py --target <IP_DU_PI>
+
+# Terminal B : l'attaque (slowloris ou flood)
+python attack_flood.py --target <IP_DU_PI> --mode hold --port 8000 --threads 600 --duration 40
+```
+
+- **SW1 OFF** : la latence passe de ~50 ms à des `LENT` (> 300 ms) puis des
+  `TIMEOUT / SERVICE INJOIGNABLE` → l'attaque réussit, le service tombe.
+- **SW1 ON** : la latence grimpe ~5 s, puis l'attaquant est bloqué → elle **retombe à ~50 ms**.
+
+À l'arrêt (Ctrl+C), le moniteur affiche un bilan (moyenne, nb de mesures lentes, nb de timeouts) —
+utile pour le rapport (latence de détection + impact mesuré).

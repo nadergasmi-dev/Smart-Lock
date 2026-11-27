@@ -183,10 +183,10 @@
  \ifnum\ds>0 \T[mono,text=green!60!white]{354}{286}{OUVERT}\T[mono,text=green!60!white,opacity=.75]{354}{306}{\ifnum\f=8 appli\else bienvenue\fi}\fi
  \T[t2]{372}{340}{OLED}
  % surfaces d'attaque physiques de l'ESP32-S3
- \draw[redc,fill=redS,line width=.6pt,rounded corners=2pt] (196,126) rectangle ++(56,14) (258,126) rectangle ++(56,14) (196,210) rectangle ++(56,14);
+ \draw[redc,fill=redS,line width=.6pt,rounded corners=2pt] (196,126) rectangle ++(56,14) (258,126) rectangle ++(56,14) (60,210) rectangle ++(56,14);
  \node[font=\bfseries\fontsize{6}{7}\selectfont,text=redc] at (224,133) {UART · HW1};
  \node[font=\bfseries\fontsize{6}{7}\selectfont,text=redc] at (286,133) {GPIO · HW2};
- \node[font=\bfseries\fontsize{6}{7}\selectfont,text=redc] at (224,217) {alim. · HW3};
+ \node[font=\bfseries\fontsize{6}{7}\selectfont,text=redc] at (88,217) {badge · HW3};
  % Pi
  \ifnum\f=6 \def\hD{hbl}\else\def\hD{}\fi\draw[nb,\hD] (616,150) rectangle ++(112,56);
  \T[t1]{628}{174}{Pi 4}\T[t2]{628}{192}{MQTT · IA}
@@ -220,26 +220,26 @@
   \fill[ivy] (\xx+17,29) circle (9);\node[tk] at (\xx+17,29) {\i};
   \T[t1]{\xx+34}{32}{\ti}\T[t2]{\xx+34}{50}{\su}}
  \foreach \xx in {166,364,562}{\draw[ivy,line width=1.6pt,-{Stealth[length=5pt]}] (\xx+2,41)--(\xx+30,41);}
- \T[t2]{4}{96}{SW1 · trafic réseau}\T[t2]{4}{110}{SW3 · AUTH\_FAILED}\T[t2]{4}{124}{HW3 · resets de l’\ESP}
- \T[mono]{202}{96}{connexions/s, paquets/s}\T[mono]{202}{110}{rafale + régularité}\T[mono]{202}{124}{intervalle entre resets}
+ \T[t2]{4}{96}{SW1 · trafic réseau}\T[t2]{4}{110}{SW3 · AUTH\_FAILED}
+ \T[mono]{202}{96}{connexions/s, paquets/s}\T[mono]{202}{110}{rafale + régularité}
  \T[t2,text=ivy,font=\bfseries\fontsize{7.2}{8}\selectfont]{400}{96}{SW1 \arr\ Random Forest}
  \T[t2,text=ivy,font=\bfseries\fontsize{7.2}{8}\selectfont]{400}{110}{SW3 \arr\ Logistic Regression}
- \T[t2,text=ivy,font=\bfseries\fontsize{7.2}{8}\selectfont]{400}{124}{HW3 \arr\ Isolation Forest}
- \T[t2]{598}{96}{blocage IP (SW1)}\T[t2]{598}{110}{verrou du compte (SW3)}\T[t2]{598}{124}{verrou système (HW3)}
+ \T[t2]{598}{96}{blocage IP (SW1)}\T[t2]{598}{110}{blocage IP (SW3)}
  \draw[draw=ivy!40,dash pattern=on 2pt off 2pt] (0,140)--(760,140);
  \T[t2]{0}{160}{Les mesures de la fenêtre partent en entrée du modèle ; la sortie (classe, probabilité ou score) déclenche l’alerte et la contre-mesure du Pi.}
  \T[t2]{0}{176}{L’IA lève des alertes et lance des contre-mesures côté Pi : elle n’ouvre jamais la porte.}
 \end{tikzpicture}}
 
 \newcommand{\flowRG}{\begin{tikzpicture}[sx]
- \path (0,0) rectangle (760,150);
- \foreach \xx/\ti/\su in {0/Événement/message · GPIO · UART, 266/Règle déterministe/condition fixe : oui ou non, 532/Contre-mesure/immédiate · sans score}{
+ \path (0,0) rectangle (760,158);
+ \foreach \xx/\ti/\su in {0/Événement/message · GPIO · UART · badge,266/Règle déterministe/condition fixe : oui ou non, 532/Contre-mesure/immédiate · sans score}{
   \draw[fill=sltS,draw=slt,line width=.9pt,rounded corners=5pt] (\xx,10) rectangle ++(228,54);
   \T[t1]{\xx+16}{32}{\ti}\T[t2]{\xx+16}{50}{\su}}
  \foreach \xx in {228,494}{\draw[slt,line width=1.6pt,-{Stealth[length=5pt]}] (\xx+2,37)--(\xx+36,37);}
  \T[mono]{0}{92}{SW2 : nonce vu ou horodatage invalide}
  \T[mono]{0}{108}{HW1 : commande hors séquence attendue}
  \T[mono]{0}{124}{HW2 : interruption GPIO (0 ou 1)}
+ \T[mono]{0}{140}{HW3 : badge sans la clé secrète SLOCK1}
  \T[t2]{360}{100}{Aucune donnée d’entraînement, aucun seuil appris :}
  \T[t2]{360}{114}{même entrée, même décision, à chaque fois.}
 \end{tikzpicture}}
@@ -292,25 +292,25 @@
 % ---- SW3 : brute-force du login
 \newcommand{\fSWthreeA}[1]{\begin{tikzpicture}[cx]\clipbg\def\stp{#1}\ifnum\stp=2 \def\lw{1.8pt}\else\def\lw{.8pt}\fi
  \draw[mw] (130,63)--(480,63);
- \bx{nbad}{20}{40}{110}{46}\T[m1,text=redc]{34}{60}{PC1}\T[m2]{34}{77}{dictionnaire}
+ \bx{nbad}{20}{40}{110}{46}\T[m1,text=redc]{34}{60}{PC1}\T[m2]{34}{77}{a, b, … aa, ab}
  \bx{nb}{480}{34}{140}{58}\T[m1]{492}{54}{Pi 4}\T[m2]{492}{69}{login web / API}
  \bx{nb}{480}{108}{140}{66}\T[m2,font=\bfseries\fontsize{7.5}{9}\selectfont]{492}{125}{journal}
- \ifnum\stp=1 \tokn{250}{63}{100}{redc}{admin:1234}\T[mono,text=redc]{492}{142}{AUTH\_FAILED}\T[mono,text=redc]{492}{156}{AUTH\_FAILED}\pill{305}{25}{170}{amb}{essais en chaîne}\fi
- \ifnum\stp=2 \tokn{240}{63}{100}{redc}{admin:0000}\tokn{360}{63}{110}{redc}{admin:azerty}\T[mono,text=redc]{492}{142}{AUTH\_FAILED}\T[mono,text=redc]{492}{156}{AUTH\_FAILED}\T[mono,text=redc]{492}{170}{AUTH\_FAILED}\pill{305}{25}{200}{amb}{rafale, cadence régulière}\fi
- \ifnum\stp=3 \tokn{400}{63}{120}{redc}{admin:s3cret}\T[mono,text=redc]{492}{142}{… ×40}\T[mono,text=grn,font=\bfseries\mono\fontsize{7.4}{9}\selectfont]{492}{156}{AUTH\_OK}\pill{305}{25}{210}{redc}{\ck\ mot de passe trouvé}\fi
+ \ifnum\stp=1 \tokn{250}{63}{90}{redc}{admin:a}\T[mono,text=redc]{492}{142}{AUTH\_FAILED}\T[mono,text=redc]{492}{156}{AUTH\_FAILED}\pill{305}{25}{170}{amb}{essais en chaîne}\fi
+ \ifnum\stp=2 \tokn{240}{63}{90}{redc}{admin:z}\tokn{360}{63}{90}{redc}{admin:aa}\T[mono,text=redc]{492}{142}{AUTH\_FAILED}\T[mono,text=redc]{492}{156}{AUTH\_FAILED}\T[mono,text=redc]{492}{170}{AUTH\_FAILED}\pill{305}{25}{200}{amb}{rafale, cadence régulière}\fi
+ \ifnum\stp=3 \tokn{400}{63}{90}{redc}{admin:ab}\T[mono,text=redc]{492}{142}{… ×27}\T[mono,text=grn,font=\bfseries\mono\fontsize{7.4}{9}\selectfont]{492}{156}{AUTH\_OK}\pill{305}{25}{210}{redc}{\ck\ mot de passe trouvé}\fi
 \end{tikzpicture}}
 \newcommand{\fSWthreeF}[1]{\begin{tikzpicture}[cx]\clipbg\def\stp{#1}\ifnum\stp=2 \def\lw{1.8pt}\else\def\lw{.8pt}\fi
  \draw[mw] (130,63)--(480,63);
- \bx{nbad}{20}{40}{110}{46}\T[m1,text=redc]{34}{60}{PC1}\T[m2]{34}{77}{dictionnaire}
+ \bx{nbad}{20}{40}{110}{46}\T[m1,text=redc]{34}{60}{PC1}\T[m2]{34}{77}{a, b, … aa, ab}
  \bx{nb}{480}{34}{140}{58}\T[m1]{492}{54}{Pi 4}
- \ifnum\stp<3 \T[m2]{492}{69}{login web / API}\else\T[m2,text=grn,font=\bfseries\fontsize{7.5}{9}\selectfont]{492}{69}{compte verrouillé}\fi
+ \ifnum\stp<3 \T[m2]{492}{69}{login web / API}\else\T[m2,text=grn,font=\bfseries\fontsize{7.5}{9}\selectfont]{492}{69}{IP bloquée}\fi
  \bx{nb}{250}{108}{150}{66}\T[m2,font=\bfseries\fontsize{7.5}{9}\selectfont]{262}{125}{journal}
  \T[mono,text=redc]{262}{142}{AUTH\_FAILED}\T[mono,text=redc]{262}{156}{AUTH\_FAILED}\T[mono,text=redc]{262}{170}{AUTH\_FAILED}
  \draw[fill=ivyS,draw=ivy,line width=\lw,rounded corners=3pt] (440,108) rectangle ++(180,66);
  \T[m1,text=ivy]{452}{126}{Régression logistique}\T[mono]{452}{144}{rafale \uar\ régularité \uar}
- \ifnum\stp=1 \tokn{250}{63}{100}{redc}{admin:1234}\tokn{380}{63}{110}{redc}{admin:azerty}\pill{305}{25}{230}{amb}{échecs comptés sur fenêtre glissante}\fi
- \ifnum\stp=2 \tokn{250}{63}{100}{redc}{admin:1234}\tokn{380}{63}{110}{redc}{admin:azerty}\T[mono,text=ivy,font=\bfseries\mono\fontsize{7.4}{9}\selectfont]{452}{160}{p(brute-force) = 0,96}\pill{305}{25}{210}{ivy}{LR : brute-force probable}\fi
- \ifnum\stp=3 \tokn{300}{63}{120}{redc}{admin:s3cret}\cross{440}{63}{grn}\T[mono,text=ivy,font=\bfseries\mono\fontsize{7.4}{9}\selectfont]{452}{160}{p(brute-force) = 0,96}\pill{305}{25}{230}{grn}{verrouillage temporaire du compte}\fi
+ \ifnum\stp=1 \tokn{250}{63}{90}{redc}{admin:a}\tokn{380}{63}{90}{redc}{admin:b}\pill{305}{25}{230}{amb}{échecs comptés sur fenêtre glissante}\fi
+ \ifnum\stp=2 \tokn{250}{63}{90}{redc}{admin:a}\tokn{380}{63}{90}{redc}{admin:b}\T[mono,text=ivy,font=\bfseries\mono\fontsize{7.4}{9}\selectfont]{452}{160}{p(brute-force) = 0,96}\pill{305}{25}{210}{ivy}{LR : brute-force probable}\fi
+ \ifnum\stp=3 \tokn{300}{63}{90}{redc}{admin:ab}\cross{440}{63}{grn}\T[mono,text=ivy,font=\bfseries\mono\fontsize{7.4}{9}\selectfont]{452}{160}{p(brute-force) = 0,96}\pill{305}{25}{230}{grn}{IP bloquée jusqu’au déblocage}\fi
 \end{tikzpicture}}
 
 % ---- HW1 : UART + injection
@@ -359,25 +359,27 @@
  \ifnum\stp=3 \gpiobtn{redc}\T[mono,text=redc]{232}{120}{GPIO : 1 \arr\ 0}\pill{560}{18}{150}{grn}{verrouillage immédiat}\tokn{555}{110}{60}{amb}{alerte}\T[mono,text=amb,font=\bfseries\mono\fontsize{7.4}{9}\selectfont]{502}{163}{\wn\ intrusion}\fi
 \end{tikzpicture}}
 
-% ---- HW3 : brownout / reboot forcé
-\newcommand{\wave}[1]{\draw[redc,line width=1.3pt] (140,63) \foreach \xx in {#1}{ -- (\xx-3,63) -- (\xx,84) -- (\xx+9,84) -- (\xx+12,63)} -- (255,63);}
+% ---- HW3 : clonage de badge RFID (MIFARE Classic)
 \newcommand{\fHWthreeA}[1]{\begin{tikzpicture}[cx]\clipbg\def\stp{#1}\ifnum\stp=2 \def\lw{1.8pt}\else\def\lw{.8pt}\fi
  \draw[mw] (375,63)--(510,63);
- \bx{nbad}{20}{40}{120}{46}\T[m1,text=redc]{34}{60}{Attaquant}\T[m2]{34}{77}{coupe l’alimentation}
- \bx{nb}{265}{40}{110}{46}\T[m1]{279}{60}{\ESP}\T[m2]{279}{77}{alimentation}
- \ifnum\stp=1 \wave{190}\lockbox{0}\pill{200}{18}{190}{amb}{chute de tension (brownout)}\fi
- \ifnum\stp=2 \wave{165,195,225}\lockbox{0}\pill{320}{18}{120}{amb}{redémarrage}\fi
- \ifnum\stp=3 \wave{155,172,189,206,223,240}\lockbox{3}\pill{320}{18}{190}{redc}{reboots en boucle × 6}\fi
+ \bx{nb}{20}{34}{130}{46}\T[m1]{34}{54}{Vrai badge}\T[m2]{34}{71}{BADGE-001 · clé SLOCK1}
+ \bx{nbad}{20}{118}{130}{46}\T[m1,text=redc]{34}{138}{Attaquant}\T[m2]{34}{155}{carte vierge}
+ \bx{nb}{265}{40}{110}{46}\T[m1]{279}{60}{Lecteur}\T[m2]{279}{77}{RC522 · \ESP}
+ \ifnum\stp=1 \lockbox{0}\tokn{85}{99}{80}{redc}{BADGE-001}\pill{320}{18}{230}{amb}{contenu copié sur une carte vierge}\fi
+ \ifnum\stp=2 \lockbox{0}\draw[redc,dash pattern=on 2pt off 1.6pt,line width=1pt] (150,141)--(320,141)--(320,86);\tokn{215}{141}{124}{redc}{clone · clé d’usine}\pill{320}{18}{170}{amb}{clone posé sur le lecteur}\fi
+ \ifnum\stp=3 \lockbox{2}\tokn{440}{63}{80}{redc}{BADGE-001}\pill{320}{18}{240}{redc}{\ck\ contenu identique : porte ouverte}\fi
 \end{tikzpicture}}
 \newcommand{\fHWthreeF}[1]{\begin{tikzpicture}[cx]\clipbg\def\stp{#1}\ifnum\stp=2 \def\lw{1.8pt}\else\def\lw{.8pt}\fi
- \draw[mw] (140,63)--(265,63) (425,63)--(510,63);
- \bx{nb}{20}{40}{120}{46}\T[m1]{34}{60}{\ESP}\T[m2]{34}{77}{reset reason \arr\ MQTT}
- \bx{nb}{265}{34}{160}{58}\T[m1]{277}{54}{Pi 4}\T[m2,text=ivy]{277}{70}{Isolation Forest}
- \draw[fill=white,draw=linec,rounded corners=3pt] (265,108) rectangle ++(160,62);
- \T[m2]{275}{124}{resets (Δt)}\draw[muted,line width=.8pt] (275,152)--(415,152);
- \ifnum\stp=1 \draw[muted,line width=1.6pt] (292,142)--(292,162) (390,142)--(390,162) (345,142)--(345,162) (352,142)--(352,162);\lockbox{0}\tokn{200}{63}{112}{ivy}{reset Δt = 2 s}\fi
- \ifnum\stp=2 \draw[muted,line width=1.6pt] (292,142)--(292,162) (390,142)--(390,162);\draw[redc,line width=1.6pt] (338,142)--(338,162) (345,142)--(345,162) (352,142)--(352,162) (359,142)--(359,162) (366,142)--(366,162);\lockbox{0}\pill{345}{18}{210}{ivy}{IF : intervalles anormaux}\fi
- \ifnum\stp=3 \draw[muted,line width=1.6pt] (292,142)--(292,162) (390,142)--(390,162);\draw[redc,line width=1.6pt] (338,142)--(338,162) (345,142)--(345,162) (352,142)--(352,162) (359,142)--(359,162) (366,142)--(366,162);\lockbox{0}\pill{540}{18}{200}{grn}{N resets suspects \arr\ verrou}\fi
+ \draw[mw] (375,63)--(510,63);
+ \ifnum\stp<3 \draw[redc,line width=2.2pt] (140,63)--(265,63);\else\draw[mw,dash pattern=on 3pt off 3pt] (140,63)--(265,63);\fi
+ \bx{nbad}{20}{40}{120}{46}\T[m1,text=redc]{34}{60}{Attaquant}\T[m2]{34}{77}{pose le clone}
+ \bx{nb}{265}{40}{110}{46}\T[m1]{279}{60}{Lecteur}\T[m2]{279}{77}{exige SLOCK1}
+ \draw[fill=sltS,draw=slt,line width=\lw,rounded corners=3pt] (240,108) rectangle ++(190,64);
+ \T[m1,text=slt]{252}{126}{Règle : clé secrète}
+ \lockbox{0}
+ \ifnum\stp=1 \tokn{205}{63}{70}{redc}{clone}\T[mono,text=redc]{252}{143}{clé SLOCK1 : échec}\pill{320}{18}{235}{amb}{authentification avec la clé SLOCK1}\fi
+ \ifnum\stp=2 \tokn{205}{63}{70}{redc}{clone}\T[mono,text=redc]{252}{143}{clé SLOCK1 : échec}\T[mono,text=redc]{252}{160}{clé d’usine : BADGE-001}\pill{320}{18}{210}{slt}{\xx\ clé secrète absente : copie}\fi
+ \ifnum\stp=3 \cross{198}{63}{grn}\T[mono,text=redc]{252}{143}{clé SLOCK1 : échec}\T[mono,text=redc]{252}{160}{clé d’usine : BADGE-001}\pill{320}{18}{200}{grn}{\xx\ carte refusée, LED violette}\pill{540}{150}{140}{grn}{alerte au dashboard}\fi
 \end{tikzpicture}}
 
 % animation 3 étapes × 2 s, en boucle (Acrobat / Reader)
@@ -395,7 +397,7 @@
 {\disp\bfseries\fontsize{27}{29}\selectfont SmartLock : six attaques,\\six contre-mesures\par}
 \vspace{10pt}
 {\fontsize{11.2}{15}\selectfont\color{muted}\begin{minipage}{.9\linewidth}
-Une serrure RFID construite autour de trois éléments : lecteur RC522, \ESP\ et Raspberry Pi. Trois attaques logicielles lancées en Wi-Fi depuis le PC1, trois attaques matérielles avec accès physique à l’\ESP. Trois sont détectées par IA, trois par de simples règles déterministes.\end{minipage}\par}
+Une serrure RFID construite autour de trois éléments : lecteur RC522, \ESP\ et Raspberry Pi. Trois attaques logicielles lancées en Wi-Fi depuis le PC1, trois attaques matérielles avec accès physique au boîtier ou aux badges. Deux sont détectées par IA, quatre par de simples règles déterministes.\end{minipage}\par}
 \vspace{2pt}
 \begin{tcolorbox}[soft,colback=blS,fontupper=\fontsize{8.6}{11.4}\selectfont]
 \textbf{\color{bl}Lire ce PDF.} Les schémas « de près » se jouent en boucle (3 étapes de 2 s) dans Adobe Acrobat ou Reader, avec boutons lecture/pause ; les autres lecteurs affichent l’image finale. Chaque étape est aussi décrite en texte sous le schéma.
@@ -403,7 +405,7 @@ Une serrure RFID construite autour de trois éléments : lecteur RC522, \ESP\ et
 
 % ---------------------------------------------------------------- 1
 \section{Architecture matérielle}
-L’\ESP\ est le cerveau du verrou : il lit le RC522, pilote la LED d’état du verrou et l’écran OLED, et dialogue en Wi-Fi (MQTT) avec le Raspberry Pi, qui héberge le broker, la détection et le dashboard. C’est aussi lui qui porte les surfaces d’attaque physiques : UART de service, bouton anti-intrusion, alimentation.
+L’\ESP\ est le cerveau du verrou : il lit le RC522, pilote la LED d’état du verrou et l’écran OLED, et dialogue en Wi-Fi (MQTT) avec le Raspberry Pi, qui héberge le broker, la détection et le dashboard. C’est aussi lui qui porte les surfaces d’attaque physiques : UART de service, bouton anti-intrusion, lecteur de badges.
 \begin{tcolorbox}[card,left=1.2mm,right=1.2mm,top=2mm,bottom=1.5mm]
 \centering\sysd{0}
 \end{tcolorbox}
@@ -415,7 +417,7 @@ L’\ESP\ est le cerveau du verrou : il lit le RC522, pilote la LED d’état du
 \end{build}
 \tcbitem{\disp\bfseries\color{redc}Surfaces d’attaque\par}\begin{build}
 \item PC1 sur le Wi-Fi : serveur web et broker MQTT du Pi (SW1 à SW3)
-\item Accès physique à l’\ESP : port UART (HW1), bouton GPIO anti-intrusion (HW2), alimentation (HW3)
+\item Accès physique : port UART de l’\ESP\ (HW1), bouton GPIO anti-intrusion (HW2), badges MIFARE Classic (HW3)
 \end{build}
 \end{tcbitemize}
 
@@ -438,7 +440,7 @@ L’application du Pi est celle du quotidien : état de la porte, ouverture à d
 \item Refermeture automatique après 2 min, décidée par l’\ESP
 \end{build}
 \tcbitem{\disp\bfseries\color{grn}Pourquoi ce détour\par}\begin{build}
-\item Un dashboard compromis (le but de SW3) ne peut pas ouvrir la porte
+\item Une commande invalide est ignorée, une alerte de l’IA n’ouvre jamais
 \item L’état affiché vient du verrou, jamais de ce que le Pi croit
 \item Au démarrage, le verrou est fermé et refuse tout tant que l’init n’est pas finie
 \end{build}
@@ -451,18 +453,18 @@ L’application du Pi est celle du quotidien : état de la porte, ouverture à d
 \textbf{SW1 · Flood de connexions (DoS)} sur le serveur web et le broker MQTT.\par\smallskip
 \textbf{SW2 · Rejeu} d’une commande OPEN capturée.\par\smallskip
 \textbf{SW3 · Brute-force} sur le login.}
-\tcbitem[colback=ambS]{\chHW\ {\disp\bfseries\color{amb}\ Accès physique à l’\ESP}\par\smallskip
+\tcbitem[colback=ambS]{\chHW\ {\disp\bfseries\color{amb}\ Accès physique au boîtier et aux badges}\par\smallskip
 \textbf{HW1 · UART} : accès au port série et injection de commande.\par\smallskip
 \textbf{HW2 · Intrusion physique} : un bouton GPIO simule la porte ou le boîtier forcé.\par\smallskip
-\textbf{HW3 · Coupure d’alimentation} (brownout) qui force un reboot.}
+\textbf{HW3 · Clonage de badge RFID} : copie d’un badge MIFARE Classic sur une carte vierge.}
 \end{tcbitemize}
 
 % ---------------------------------------------------------------- 3
 \section{Détection et IA}
 Deux familles de détection, volontairement séparées : un modèle d’apprentissage automatique là où le signal est statistique (volumes, cadence, rythme), une règle déterministe là où l’évènement est binaire ou structurel.
 
-\subsection{Détection par IA : SW1, SW3, HW3}
-\chIA\ Trois scénarios, trois modèles scikit-learn, un même pipeline : abonnement MQTT, extraction de features sur une fenêtre temporelle, modèle, dashboard avec alertes et contre-mesures.
+\subsection{Détection par IA : SW1, SW3}
+\chIA\ Deux scénarios, deux modèles scikit-learn, un même pipeline : abonnement MQTT, extraction de features sur une fenêtre temporelle, modèle, dashboard avec alertes et contre-mesures.
 \begin{tcolorbox}[card,left=1.2mm,right=1.2mm,top=2mm,bottom=1.5mm]
 \centering\pipeIA
 \end{tcolorbox}
@@ -473,14 +475,12 @@ Deux familles de détection, volontairement séparées : un modèle d’apprenti
 \hline
 \textbf{SW1}\newline Flood DoS & \textbf{Random Forest}\newline supervisé & À séparer trafic normal et flood, à partir de fenêtres étiquetées. & connexions/s, paquets/s : pic anormal & Blocage de l’IP source (iptables / nftables)\\
 \hline
-\textbf{SW3}\newline Brute-force & \textbf{Logistic Regression}\newline supervisé & La frontière entre une faute de frappe isolée et un script : sortie en probabilité. & rafale + régularité des AUTH\_FAILED & Verrouillage temporaire de l’adresse IP\\
-\hline
-\textbf{HW3}\newline Brownout & \textbf{Isolation Forest}\newline non supervisé & Le rythme normal des resets (rares, espacés), sur données normales seulement ; isole les intervalles trop courts. & intervalle entre resets, nombre de resets sur la fenêtre & Verrouillage du système après N resets suspects\\
+\textbf{SW3}\newline Brute-force & \textbf{Logistic Regression}\newline supervisé & La frontière entre une faute de frappe isolée et un script : sortie en probabilité (seuil 0,80). & 30 s : nombre d’échecs, fréquence, intervalle moyen, régularité, rafale max sur 5 s & Blocage de l’IP jusqu’au déblocage manuel ; filet : plus de 20 échecs en 1 h\\
 \hline
 \end{tabularx}\endgroup
 
-\subsection{Détection par règle simple : SW2, HW1, HW2}
-\chRG\ Trois scénarios sans apprentissage : une condition fixe, vraie ou fausse. Pas de score, pas de fenêtre, la réaction est immédiate.
+\subsection{Détection par règle simple : SW2, HW1, HW2, HW3}
+\chRG\ Quatre scénarios sans apprentissage : une condition fixe, vraie ou fausse. Pas de score, pas de fenêtre, la réaction est immédiate.
 \begin{tcolorbox}[card,left=1.2mm,right=1.2mm,top=2mm,bottom=1.5mm]
 \centering\flowRG
 \end{tcolorbox}
@@ -493,6 +493,8 @@ Deux familles de détection, volontairement séparées : un modèle d’apprenti
 \textbf{HW1}\newline UART & Machine à états sur le dialogue attendu & Commande reçue hors de la séquence attendue & Désactivation de l’UART, ré-authentification requise\\
 \hline
 \textbf{HW2}\newline Intrusion & Interruption GPIO sur le bouton, signal binaire & Le bouton change d’état (porte ou boîtier forcé) & Verrouillage immédiat + alerte\\
+\hline
+\textbf{HW3}\newline Clonage & Authentification MIFARE avec la clé secrète \texttt{SLOCK1} & Contenu \texttt{BADGE-001} lisible seulement avec la clé d’usine : carte copiée & Carte refusée, LED violette + bip, alerte au dashboard\\
 \hline
 \end{tabularx}\endgroup
 
@@ -536,17 +538,18 @@ Chaque schéma tourne en boucle ; les pastilles numérotées suivent les trois �
 \clearpage
 \subsection{SW3 · Brute-force sur le login}
 \chSW\ \chIA\ Modèle : Logistic Regression
-\panels{Le PC1 teste des mots de passe à la chaîne sur la page de login du Pi. Sans limite d’essais, un mot de passe faible finit par tomber.}
-{Le Pi journalise chaque AUTH\_FAILED. Une régression logistique repère la rafale et la cadence régulière d’un script, puis l’adresse source est verrouillée un moment.}
-{\item Détection : régression logistique sur rafale + régularité des AUTH\_FAILED
-\item Contre-mesure : verrouillage temporaire de l’adresse IP (5 min), déblocage manuel depuis le dashboard}
+\panels{Le PC1 essaie toutes les combinaisons (a, b, … aa, ab…) sur la page de login du Pi. Sans limite d’essais, un mot de passe faible finit par tomber.}
+{Chaque échec publie AUTH\_FAILED. Une régression logistique repère la rafale et la cadence régulière d’un script ; une règle horaire rattrape l’attaquant lent. L’IP est alors bloquée jusqu’au déblocage manuel.}
+{\item Détection : régression logistique sur 5 caractéristiques (fenêtre de 30 s, seuil 0,80)
+\item Filet : plus de 20 échecs en 1 h, quelle que soit la cadence
+\item Contre-mesure : IP bloquée jusqu’au déblocage manuel, avec la même réponse 401 qu’un mot de passe faux}
 \vlabel{redS}{redc}{Attaque}
 \anim{\fSWthreeA}
-\steps{redc}{Le PC1 enchaîne les essais depuis un dictionnaire.}{Chaque échec s’écrit dans le journal, sans aucune réaction.}{Un mot de passe passe : accès administrateur.}
+\steps{redc}{Le PC1 enchaîne les combinaisons a, b, … aa, ab.}{Chaque échec s’écrit dans le journal, sans aucune réaction.}{Une combinaison passe : accès administrateur.}
 \medskip
 \vlabel{grnS}{grn}{Contre-mesure}
 \anim{\fSWthreeF}
-\steps{grn}{Le Pi compte les AUTH\_FAILED sur une fenêtre glissante de 30 s par adresse.}{La régression logistique donne une probabilité de brute-force (seuil 0,80).}{Probabilité élevée : adresse verrouillée 5 min, les essais suivants sont refusés même avec le bon mot de passe.}
+\steps{grn}{Le Pi compte les AUTH\_FAILED de chaque IP sur une fenêtre glissante de 30 s.}{La régression logistique donne une probabilité de brute-force (seuil 0,80).}{IP bloquée jusqu’au déblocage manuel : même le bon mot de passe reçoit 401.}
 
 % ---- HW1
 \clearpage
@@ -582,19 +585,20 @@ Chaque schéma tourne en boucle ; les pastilles numérotées suivent les trois �
 
 % ---- HW3
 \clearpage
-\subsection{HW3 · Coupure d’alimentation (brownout)}
-\chHW\ \chIA\ Modèle : Isolation Forest
-\panels{L’attaquant coupe ou fait chuter l’alimentation de l’\ESP\ à répétition pour le forcer à redémarrer, en espérant une fenêtre où les contrôles ne sont pas encore actifs.}
-{À chaque démarrage l’\ESP\ publie sa raison de reset. Une Isolation Forest, apprise sur les redémarrages normaux, repère les intervalles trop courts ; après N resets suspects, le système se verrouille.}
-{\item Détection : Isolation Forest sur l’intervalle entre resets
-\item Contre-mesure : verrouillage du système après N resets suspects}
+\subsection{HW3 · Clonage de badge RFID}
+\chHW\ \chRG\ Règle : clé secrète
+\panels{Les badges MIFARE Classic 1K reposent sur Crypto1 (48 bits), cassé depuis 2008. L’attaquant recopie le contenu d’un vrai badge (\texttt{BADGE-001}) sur une carte vierge. Un verrou qui ne regarde que le contenu ou l’UID s’ouvre devant le clone.}
+{Le vrai badge protège son secteur par une clé secrète (\texttt{SLOCK1}) au lieu de la clé d’usine. Le verrou exige cette clé : le clone, qui a le bon contenu mais pas la clé, est reconnu et refusé.}
+{\item Détection : authentification MIFARE avec la clé \texttt{SLOCK1}, sans apprentissage
+\item Contre-mesure : carte refusée, LED violette et bip, alerte au dashboard (\texttt{door/denied})
+\item Démo : bouton HW3 du dashboard pour activer ou désactiver la protection}
 \vlabel{redS}{redc}{Attaque}
 \anim{\fHWthreeA}
-\steps{redc}{Chute de tension : l’\ESP\ redémarre.}{L’attaquant répète les coupures.}{Reboots en boucle : l’état du verrou devient incertain.}
+\steps{redc}{L’attaquant copie le bloc 4 d’un vrai badge sur une carte vierge.}{Il pose le clone, resté sous la clé d’usine, sur le lecteur.}{Le verrou ne lit que le contenu : le clone ouvre la porte.}
 \medskip
 \vlabel{grnS}{grn}{Contre-mesure}
 \anim{\fHWthreeF}
-\steps{grn}{Chaque reset est publié sur MQTT avec son intervalle.}{L’Isolation Forest note les intervalles : trop rapprochés, donc anomalie.}{N resets suspects : le système se verrouille.}
+\steps{grn}{Le verrou tente d’ouvrir le secteur 1 avec la clé secrète \texttt{SLOCK1}.}{Échec ; le contenu n’est lisible qu’avec la clé d’usine : c’est une copie.}{Carte refusée : LED violette, bip, alerte au dashboard.}
 
 % ---------------------------------------------------------------- 5
 \clearpage
@@ -603,7 +607,7 @@ Toute l’architecture tient en trois règles. Chaque contre-mesure applique l�
 \begin{tcbitemize}[raster columns=3,raster equal height=rows,raster column skip=3mm,enhanced,colback=white,colframe=linec,boxrule=.6pt,arc=2.8mm,left=3mm,right=3mm,top=2.6mm,bottom=2.6mm,fontupper=\raggedright\fontsize{8.6}{11.4}\selectfont]
 \tcbitem{\sn{trust}{1}\par\smallskip{\disp\bfseries\fontsize{10.5}{12}\selectfont Seul le verrou décide\par}\smallskip\color{muted}L’\ESP\ est seul à commander la LED du verrou. Le dashboard publie une demande sur \texttt{door/cmd} ; l’\ESP\ accepte ou refuse, puis confirme l’état sur \texttt{door/state}. L’IA alerte, elle n’ouvre pas.}
 \tcbitem{\sn{trust}{2}\par\smallskip{\disp\bfseries\fontsize{10.5}{12}\selectfont Le réseau ne porte aucune clé\par}\smallskip\color{muted}Wi-Fi et broker ne font que transporter les messages. Les clés vivent sur l’\ESP\ et sur le Pi, jamais dans le trafic.}
-\tcbitem{\sn{trust}{3}\par\smallskip{\disp\bfseries\fontsize{10.5}{12}\selectfont Dans le doute, rester fermé\par}\smallskip\color{muted}Message douteux, UART hors séquence, reset suspect : la porte ne s’ouvre jamais.}
+\tcbitem{\sn{trust}{3}\par\smallskip{\disp\bfseries\fontsize{10.5}{12}\selectfont Dans le doute, rester fermé\par}\smallskip\color{muted}Message douteux, UART hors séquence, carte sans clé secrète : la porte ne s’ouvre jamais.}
 \end{tcbitemize}
 
 \section{Petits extras}
@@ -625,10 +629,10 @@ Quelques lignes de code chacun ; l’architecture ne change pas.
 \hline
 \textbf{\color{redc}SW1 Flood de connexions} & \textbf{\color{ivy}IA} · Random Forest & \textbf{\color{grn}Blocage de l’IP (iptables / nftables)} & 3\\\hline
 \textbf{\color{redc}SW2 Rejeu d’OPEN} & \textbf{\color{slt}Règle} · nonce / horodatage & \textbf{\color{grn}Rejet du message rejoué} & 1, 2\\\hline
-\textbf{\color{redc}SW3 Brute-force du login} & \textbf{\color{ivy}IA} · Logistic Regression & \textbf{\color{grn}Verrouillage temporaire du compte} & 2, 3\\\hline
+\textbf{\color{redc}SW3 Brute-force du login} & \textbf{\color{ivy}IA} · Logistic Regression & \textbf{\color{grn}Blocage de l’IP jusqu’au déblocage manuel} & 2, 3\\\hline
 \textbf{\color{redc}HW1 UART + injection} & \textbf{\color{slt}Règle} · hors séquence & \textbf{\color{grn}UART désactivée, ré-auth requise} & 1, 3\\\hline
 \textbf{\color{redc}HW2 Intrusion physique} & \textbf{\color{slt}Règle} · interruption GPIO & \textbf{\color{grn}Verrouillage immédiat + alerte} & 3\\\hline
-\textbf{\color{redc}HW3 Brownout / reboots} & \textbf{\color{ivy}IA} · Isolation Forest & \textbf{\color{grn}Verrouillage après N resets suspects} & 3\\\hline
+\textbf{\color{redc}HW3 Clonage de badge RFID} & \textbf{\color{slt}Règle} · clé secrète SLOCK1 & \textbf{\color{grn}Carte d’attaque refusée + alerte} & 2, 3\\\hline
 \end{tabularx}\endgroup
 
 \vspace{10pt}

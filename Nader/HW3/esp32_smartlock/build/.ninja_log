@@ -1104,3 +1104,42 @@
 183700	184172	8173462992324945	C:/Users/nader/OneDrive/Bureau/Projet Jaidi/Nader/HW3/esp32_smartlock/build/.bin_timestamp	80d939b260bc53b6
 184172	184331	8173462992397620	esp-idf/esptool_py/CMakeFiles/app_check_size	10b577f07b50e55b
 184172	184331	8173462992397620	C:/Users/nader/OneDrive/Bureau/Projet Jaidi/Nader/HW3/esp32_smartlock/build/esp-idf/esptool_py/CMakeFiles/app_check_size	10b577f07b50e55b
+544	1568	8174348097563358	bootloader-prefix/src/bootloader-stamp/bootloader-build	ba6e3977a601abe7
+544	1568	8174348097563358	bootloader/bootloader.elf	ba6e3977a601abe7
+544	1568	8174348097563358	bootloader/bootloader.bin	ba6e3977a601abe7
+544	1568	8174348097563358	bootloader/bootloader.map	ba6e3977a601abe7
+544	1568	8174348097563358	C:/Users/nader/OneDrive/Bureau/Projet Jaidi/Nader/HW3/esp32_smartlock/build/bootloader-prefix/src/bootloader-stamp/bootloader-build	ba6e3977a601abe7
+544	1568	8174348097563358	C:/Users/nader/OneDrive/Bureau/Projet Jaidi/Nader/HW3/esp32_smartlock/build/bootloader/bootloader.elf	ba6e3977a601abe7
+544	1568	8174348097563358	C:/Users/nader/OneDrive/Bureau/Projet Jaidi/Nader/HW3/esp32_smartlock/build/bootloader/bootloader.bin	ba6e3977a601abe7
+544	1568	8174348097563358	C:/Users/nader/OneDrive/Bureau/Projet Jaidi/Nader/HW3/esp32_smartlock/build/bootloader/bootloader.map	ba6e3977a601abe7
+1569	1622	8174348107788257	bootloader-prefix/src/bootloader-stamp/bootloader-install	5bf109c093b66ba8
+1569	1622	8174348107788257	C:/Users/nader/OneDrive/Bureau/Projet Jaidi/Nader/HW3/esp32_smartlock/build/bootloader-prefix/src/bootloader-stamp/bootloader-install	5bf109c093b66ba8
+1623	1732	8174348109357104	CMakeFiles/bootloader-complete	f963aa68649d286c
+1623	1732	8174348109357104	bootloader-prefix/src/bootloader-stamp/bootloader-done	f963aa68649d286c
+1623	1732	8174348109357104	C:/Users/nader/OneDrive/Bureau/Projet Jaidi/Nader/HW3/esp32_smartlock/build/CMakeFiles/bootloader-complete	f963aa68649d286c
+1623	1732	8174348109357104	C:/Users/nader/OneDrive/Bureau/Projet Jaidi/Nader/HW3/esp32_smartlock/build/bootloader-prefix/src/bootloader-stamp/bootloader-done	f963aa68649d286c
+529	3644	8174348097402101	esp-idf/main/CMakeFiles/__idf_main.dir/smartlock.c.obj	55c853f27422d287
+3644	3807	8174348128522818	esp-idf/main/libmain.a	ceaa5c5816c3812c
+3808	19955	8174348290986192	esp-idf/esp_system/ld/sections.ld	95fcc1b762897ca4
+3808	19955	8174348290986192	C:/Users/nader/OneDrive/Bureau/Projet Jaidi/Nader/HW3/esp32_smartlock/build/esp-idf/esp_system/ld/sections.ld	95fcc1b762897ca4
+19955	25120	8174348291673784	esp32_smartlock.elf	7cf2145dce56f778
+25121	26080	8174348352727851	.bin_timestamp	80d939b260bc53b6
+25121	26080	8174348352727851	C:/Users/nader/OneDrive/Bureau/Projet Jaidi/Nader/HW3/esp32_smartlock/build/.bin_timestamp	80d939b260bc53b6
+26081	26320	8174348352903336	esp-idf/esptool_py/CMakeFiles/app_check_size	10b577f07b50e55b
+26081	26320	8174348352903336	C:/Users/nader/OneDrive/Bureau/Projet Jaidi/Nader/HW3/esp32_smartlock/build/esp-idf/esptool_py/CMakeFiles/app_check_size	10b577f07b50e55b
+186	433	8174358143670369	esp-idf/esptool_py/CMakeFiles/app_check_size	10b577f07b50e55b
+186	433	8174358143670369	C:/Users/nader/OneDrive/Bureau/Projet Jaidi/Nader/HW3/esp32_smartlock/build/esp-idf/esptool_py/CMakeFiles/app_check_size	10b577f07b50e55b
+174	492	8174358143506216	bootloader-prefix/src/bootloader-stamp/bootloader-build	ba6e3977a601abe7
+174	492	8174358143506216	bootloader/bootloader.elf	ba6e3977a601abe7
+174	492	8174358143506216	bootloader/bootloader.bin	ba6e3977a601abe7
+174	492	8174358143506216	bootloader/bootloader.map	ba6e3977a601abe7
+174	492	8174358143506216	C:/Users/nader/OneDrive/Bureau/Projet Jaidi/Nader/HW3/esp32_smartlock/build/bootloader-prefix/src/bootloader-stamp/bootloader-build	ba6e3977a601abe7
+174	492	8174358143506216	C:/Users/nader/OneDrive/Bureau/Projet Jaidi/Nader/HW3/esp32_smartlock/build/bootloader/bootloader.elf	ba6e3977a601abe7
+174	492	8174358143506216	C:/Users/nader/OneDrive/Bureau/Projet Jaidi/Nader/HW3/esp32_smartlock/build/bootloader/bootloader.bin	ba6e3977a601abe7
+174	492	8174358143506216	C:/Users/nader/OneDrive/Bureau/Projet Jaidi/Nader/HW3/esp32_smartlock/build/bootloader/bootloader.map	ba6e3977a601abe7
+493	540	8174358146825028	bootloader-prefix/src/bootloader-stamp/bootloader-install	5bf109c093b66ba8
+493	540	8174358146825028	C:/Users/nader/OneDrive/Bureau/Projet Jaidi/Nader/HW3/esp32_smartlock/build/bootloader-prefix/src/bootloader-stamp/bootloader-install	5bf109c093b66ba8
+540	639	8174358148214192	CMakeFiles/bootloader-complete	f963aa68649d286c
+540	639	8174358148214192	bootloader-prefix/src/bootloader-stamp/bootloader-done	f963aa68649d286c
+540	639	8174358148214192	C:/Users/nader/OneDrive/Bureau/Projet Jaidi/Nader/HW3/esp32_smartlock/build/CMakeFiles/bootloader-complete	f963aa68649d286c
+540	639	8174358148214192	C:/Users/nader/OneDrive/Bureau/Projet Jaidi/Nader/HW3/esp32_smartlock/build/bootloader-prefix/src/bootloader-stamp/bootloader-done	f963aa68649d286c

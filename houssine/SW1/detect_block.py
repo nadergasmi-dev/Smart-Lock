@@ -171,11 +171,12 @@ def iptables_unblock(ip, dry_run):
 # "type" et "latence_s" sont des extras, ignores par le serveur mais utiles au journal.
 TOPIC_ALERT = "smartlock/alerts"
 TOPIC_UNLOCK = "smartlock/admin/unlock"
+TOPIC_ARM = "smartlock/admin/sw1"        # arme/desarme la detection SW1 depuis le dashboard (ON/OFF)
 
 
 class Alerter:
     """Publie les alertes vers le dashboard et ecoute les demandes de deblocage."""
-    def __init__(self, broker, on_unblock):
+    def __init__(self, broker, on_unblock, on_arm=None):
         self.client = None
         if not broker:
             return
@@ -192,7 +193,15 @@ class Alerter:
         self._on_unblock = on_unblock
 
         def _on_msg(cli, userdata, msg):
-            # le dashboard publie un JSON {"ip": "..."} sur smartlock/admin/unlock
+            if msg.topic == TOPIC_ARM:                 # bouton SW1 du dashboard (ON/OFF)
+                try:
+                    v = bool(json.loads(msg.payload)["armed"])
+                except (ValueError, KeyError, TypeError):
+                    return
+                if on_arm:
+                    on_arm(v)
+                return
+            # sinon : deblocage manuel, JSON {"ip": "..."} sur smartlock/admin/unlock
             try:
                 ip = str(json.loads(msg.payload)["ip"]).strip()
             except (ValueError, KeyError, TypeError):
@@ -202,10 +211,10 @@ class Alerter:
 
         self.client.on_message = _on_msg
         self.client.connect(broker, 1883, 60)
-        self.client.subscribe(TOPIC_UNLOCK)
+        self.client.subscribe([(TOPIC_UNLOCK, 0), (TOPIC_ARM, 0)])
         self.client.loop_start()
-        print("[mqtt] connecte a %s (alertes '%s' + deblocage '%s')"
-              % (broker, TOPIC_ALERT, TOPIC_UNLOCK))
+        print("[mqtt] connecte a %s (alertes '%s', deblocage '%s', ON/OFF '%s')"
+              % (broker, TOPIC_ALERT, TOPIC_UNLOCK, TOPIC_ARM))
 
     def alert(self, ip, proba, latency):
         if self.client:
@@ -234,7 +243,12 @@ def run_detection(args):
         else:
             print("[unblock] %s n'etait pas bloque." % ip)
 
-    alerter = Alerter(args.mqtt, do_unblock)
+    armed = [True]                         # etat initial ; corrige aussitot par le topic retenu smartlock/admin/sw1
+    def set_armed(v):
+        armed[0] = v
+        print("[detect] detection SW1 %s depuis le dashboard" % ("ARMEE" if v else "DESARMEE"), flush=True)
+
+    alerter = Alerter(args.mqtt, do_unblock, on_arm=set_armed)
     sniff, TCP, IP = _load_scapy()
 
     print("[detect] modele=%s ports=%s fenetre=%ds seuil=%.2f dry_run=%s"
@@ -251,6 +265,10 @@ def run_detection(args):
                 t0 = det.first_active.get(ip)
                 latency = (time.time() - t0) if t0 else None
                 lat_txt = ("%.2fs" % latency) if latency is not None else "n/a"
+                if not armed[0]:            # detection SW1 OFF : on observe mais on ne bloque pas
+                    print("[OBSERVE] flood depuis %s (proba=%.3f) -- detection SW1 OFF, aucun blocage"
+                          % (ip, proba))
+                    continue
                 print("[ALERTE] flood depuis %s (proba=%.3f, latence~%s) -> blocage"
                       % (ip, proba, lat_txt))
                 if iptables_block(ip, args.dry_run):
@@ -264,7 +282,7 @@ def main():
     ap = argparse.ArgumentParser(description="SW1 - detection temps reel + blocage IP")
     ap.add_argument("--model", default="rf_sw1.joblib", help="Modele Random Forest")
     ap.add_argument("--iface", default=None, help="Interface a ecouter (ex. wlan0)")
-    ap.add_argument("--ports", default="1883,80,5000", help="Ports surveilles")
+    ap.add_argument("--ports", default="1883,8000", help="Ports surveilles (broker MQTT + serveur web)")
     ap.add_argument("--window", type=int, default=5, help="Fenetre glissante (s)")
     ap.add_argument("--threshold", type=float, default=0.80,
                     help="Seuil de proba 'flood' pour bloquer (defaut 0.80)")

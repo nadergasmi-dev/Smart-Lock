@@ -38,6 +38,10 @@
 #include "led_strip.h"
 #include "cJSON.h"
 #include "rc522.h"
+#include <inttypes.h>
+#include "esp_random.h"
+#include "driver/uart.h"
+#include "mbedtls/sha256.h"
 
 /* ----------------------------------------------------------- A CONFIGURER */
 #define WIFI_SSID   "Android"            /* <-- nom de ton reseau Wi-Fi      */
@@ -78,6 +82,18 @@ static const uint8_t K_SECRET[6]    = { 0x53, 0x4C, 0x4F, 0x43, 0x4B, 0x31 };   
 static const uint8_t KEY_FACTORY[6] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
 static const uint8_t BADGE_DATA[16] = { 'B','A','D','G','E','-','0','0','1' };  /* + zeros */
 #define TOPIC_HW3 "smartlock/protection/hw3"
+/* ---- HW1 : defense anti-injection sur l'UART de service (console UART0) ----------
+ * L'attaquant branche un moniteur serie sur la console (COM5) et tape OPEN. Le verrou
+ * exige un dialogue HELLO -> CHALLENGE -> AUTH avant tout OPEN. Une commande hors
+ * sequence est une injection : refus + LED violette + canal verrouille + alerte au Pi.
+ * Bascule du dashboard (comme HW3) sur le topic smartlock/protection/hw1 :
+ *   ACTIVE    -> dialogue exige ; OPEN hors sequence REFUSE
+ *   DESACTIVE -> OPEN accepte directement (version vulnerable, pour la demo)            */
+#define UART_CMD        UART_NUM_0            /* la console = l'UART de service exposee */
+#define HW1_SECRET      "SMARTLOCK-UART"      /* secret partage avec hw1_client.py */
+#define HW1_AUTH_US     (30ULL * 1000000ULL)  /* validite d'une auth reussie : 30 s */
+#define HW1_LOCK_US     (60ULL * 1000000ULL)  /* cooldown apres injection detectee : 60 s */
+#define TOPIC_HW1_UART  "smartlock/protection/hw1"
 /* ------------------------------------------------------------------------- */
 
 static const char *TAG = "smartlock";
@@ -102,6 +118,7 @@ enum { BEEP_NONE = 0, BEEP_OK, BEEP_DENIED, BEEP_ATTACK };
 static volatile uint8_t badge_beep = BEEP_NONE;   /* son demande par la tache RFID */
 static bool rfid_ok = false;                  /* RC522 detecte au demarrage ? */
 static volatile bool hw3_protection = true;   /* ACTIVE par defaut (si le Pi ne dit rien) */
+static volatile bool hw1_protection = true;   /* HW1 (injection UART) : ACTIVE par defaut */
 
 /* ----------------------------------------------------------------- LED */
 static void led_show(void)
@@ -286,6 +303,19 @@ static void on_hw3(const char *data, int len)
     cJSON_Delete(root);
 }
 
+/* le dashboard active / desactive la protection HW1 (injection UART) : {"enabled": true|false} */
+static void on_hw1_uart(const char *data, int len)
+{
+    cJSON *root = cJSON_ParseWithLength(data, len);
+    const cJSON *en = root ? cJSON_GetObjectItem(root, "enabled") : NULL;
+    if (cJSON_IsBool(en)) {
+        hw1_protection = cJSON_IsTrue(en);
+        ESP_LOGW(TAG, "protection HW1 (UART) %s", hw1_protection ? "ACTIVE (dialogue exige)"
+                                                               : "DESACTIVEE (OPEN direct accepte)");
+    }
+    cJSON_Delete(root);
+}
+
 static void mqtt_event_handler(void *args, esp_event_base_t base, int32_t id, void *data)
 {
     esp_mqtt_event_handle_t e = data;
@@ -296,6 +326,7 @@ static void mqtt_event_handler(void *args, esp_event_base_t base, int32_t id, vo
         esp_mqtt_client_subscribe(mqtt, "smartlock/door/cmd", 1);
         esp_mqtt_client_subscribe(mqtt, "smartlock/alerts", 1);   /* alertes securite -> LED violette + buzzer */
         esp_mqtt_client_subscribe(mqtt, TOPIC_HW3, 1);            /* bouton protection HW3 du dashboard */
+        esp_mqtt_client_subscribe(mqtt, TOPIC_HW1_UART, 1);       /* bouton protection HW1 (UART) du dashboard */
         publish_state("boot", "Systeme");   /* annonce l'etat reel (ferme) au demarrage */
         break;
     case MQTT_EVENT_DATA:
@@ -308,6 +339,9 @@ static void mqtt_event_handler(void *args, esp_event_base_t base, int32_t id, vo
         } else if (e->topic_len == (int)strlen(TOPIC_HW3) &&
                    strncmp(e->topic, TOPIC_HW3, e->topic_len) == 0) {
             on_hw3(e->data, e->data_len);
+        } else if (e->topic_len == (int)strlen(TOPIC_HW1_UART) &&
+                   strncmp(e->topic, TOPIC_HW1_UART, e->topic_len) == 0) {
+            on_hw1_uart(e->data, e->data_len);
         }
         break;
     case MQTT_EVENT_DISCONNECTED:
@@ -494,6 +528,112 @@ static void rfid_task(void *arg)
     }
 }
 
+/* ----------------------------------------------------------------- tache UART (HW1)
+ * Machine a etats du dialogue de service : HELLO -> CHALLENGE -> AUTH -> OPEN.
+ * Un OPEN hors sequence (protection active) est une injection : refus, LED violette,
+ * canal verrouille 60 s, alerte au Pi. Le verrou ne s'ouvre jamais sans authentification. */
+enum { HW1_IDLE, HW1_AWAIT_AUTH };
+static int      hw1_state = HW1_IDLE;
+static uint32_t hw1_nonce = 0;
+static int64_t  hw1_auth_until = 0;    /* etat authentifie valable jusqu'a cet instant (us) */
+static int64_t  hw1_lock_until = 0;    /* canal UART verrouille jusqu'a cet instant (us) */
+
+static void hw1_say(const char *msg)   /* reponse protocole, prefixe repere parmi les logs */
+{
+    printf("HW1> %s\n", msg);
+    fflush(stdout);
+}
+
+/* token attendu = 8 premiers hex de SHA-256("SECRET:nonce_hex") */
+static void hw1_expected_token(uint32_t nonce, char out[9])
+{
+    char buf[64];
+    int n = snprintf(buf, sizeof(buf), "%s:%08" PRIx32, HW1_SECRET, nonce);
+    uint8_t d[32];
+    mbedtls_sha256((const unsigned char *)buf, (size_t)n, d, 0);   /* 0 = SHA-256 */
+    snprintf(out, 9, "%02x%02x%02x%02x", d[0], d[1], d[2], d[3]);
+}
+
+static void hw1_alert_injection(void)
+{
+    alert_until    = esp_timer_get_time() + (int64_t)ALERT_SHOW_US;   /* LED violette */
+    badge_beep     = BEEP_ATTACK;                                     /* bip d'attaque */
+    hw1_lock_until = esp_timer_get_time() + (int64_t)HW1_LOCK_US;     /* canal verrouille */
+    hw1_state      = HW1_IDLE;
+    publish_denied("uart_injection", "-");                           /* alerte au Pi */
+    ESP_LOGW(TAG, "HW1 : injection UART (OPEN hors sequence) -> refus + canal verrouille 60 s");
+}
+
+static void hw1_handle_line(char *line)
+{
+    while (*line == ' ') line++;                 /* commande */
+    char *arg = line;
+    while (*arg && *arg != ' ') arg++;           /* separe l'argument */
+    if (*arg) { *arg = '\0'; arg++; while (*arg == ' ') arg++; }
+
+    int64_t now = esp_timer_get_time();
+    if (now < hw1_lock_until) { hw1_say("LOCKED: canal verrouille, reessayez plus tard"); return; }
+    if (!controls_ready)      { hw1_say("BUSY: controles pas encore prets"); return; }
+
+    if (strcasecmp(line, "HELLO") == 0) {
+        hw1_nonce = esp_random();
+        hw1_state = HW1_AWAIT_AUTH;
+        char msg[48]; snprintf(msg, sizeof(msg), "CHALLENGE %08" PRIx32, hw1_nonce);
+        hw1_say(msg);
+    } else if (strcasecmp(line, "AUTH") == 0) {
+        if (hw1_state != HW1_AWAIT_AUTH) { hw1_say("DENIED: envoyez HELLO d'abord"); return; }
+        char expect[9]; hw1_expected_token(hw1_nonce, expect);
+        hw1_state = HW1_IDLE;
+        if (strcasecmp(arg, expect) == 0) {
+            hw1_auth_until = now + (int64_t)HW1_AUTH_US;
+            hw1_say("OK: authentifie (30 s)");
+        } else {
+            hw1_say("DENIED: token invalide");
+        }
+    } else if (strcasecmp(line, "OPEN") == 0) {
+        if (!hw1_protection) {                   /* protection OFF : vulnerable (demo) */
+            ESP_LOGW(TAG, "HW1 : OPEN accepte SANS dialogue (protection desactivee)");
+            set_lock(true, "UART", "Service");
+            hw1_say("OPEN: ok (protection desactivee)");
+        } else if (now < hw1_auth_until) {       /* protection ON + authentifie */
+            hw1_auth_until = 0;                   /* jeton a usage unique */
+            set_lock(true, "UART", "Service");
+            hw1_say("OPEN: ok");
+        } else {                                 /* protection ON + hors sequence = injection */
+            hw1_say("DENIED: out-of-sequence");
+            hw1_alert_injection();
+        }
+    } else if (strcasecmp(line, "CLOSE") == 0) {
+        if (!hw1_protection || now < hw1_auth_until) {
+            set_lock(false, "UART", "Service");
+            hw1_say("CLOSE: ok");
+        } else {
+            hw1_say("DENIED: out-of-sequence");
+            hw1_alert_injection();
+        }
+    } else if (line[0]) {
+        hw1_say("ERR: commande inconnue (HELLO|AUTH <token>|OPEN|CLOSE)");
+    }
+}
+
+static void uart_task(void *arg)
+{
+    uart_driver_install(UART_CMD, 512, 0, 0, NULL, 0);   /* RX par driver ; TX des logs via la console */
+    char line[96];
+    int  pos = 0;
+    for (;;) {
+        uint8_t c;
+        if (uart_read_bytes(UART_CMD, &c, 1, pdMS_TO_TICKS(100)) <= 0) continue;
+        if (c == '\r' || c == '\n') {
+            if (pos > 0) { line[pos] = '\0'; hw1_handle_line(line); pos = 0; }
+        } else if (pos < (int)sizeof(line) - 1) {
+            line[pos++] = (char)c;
+        } else {
+            pos = 0;                             /* ligne trop longue : on jette */
+        }
+    }
+}
+
 void app_main(void)
 {
     ESP_ERROR_CHECK(nvs_flash_init());
@@ -515,4 +655,5 @@ void app_main(void)
     xTaskCreate(relock_task, "relock", 3072, NULL, 5, NULL);
     xTaskCreate(led_task,    "led",    3072, NULL, 5, NULL);   /* pilote la LED : etat + alertes */
     if (rfid_ok) xTaskCreate(rfid_task, "rfid", 4096, NULL, 5, NULL);   /* lecture des badges */
+    xTaskCreate(uart_task, "uart", 4096, NULL, 5, NULL);               /* HW1 : commandes sur l'UART de service */
 }

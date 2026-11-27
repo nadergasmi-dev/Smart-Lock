@@ -19,13 +19,16 @@ import paho.mqtt.client as mqtt
 
 BROKER = "localhost"
 PORT = 8000
+BUILD = "sw1sw3-split-v3 (2026-11-27)"   # marqueur de version : verifiable sur /api/version (sans login)
 TOPIC_FAILED = "smartlock/auth/failed"
 TOPIC_ALERT = "smartlock/alerts"
 TOPIC_UNLOCK = "smartlock/admin/unlock"
 TOPIC_DOOR_CMD = "smartlock/door/cmd"     # le Pi DEMANDE une ouverture/fermeture
 TOPIC_DOOR_STATE = "smartlock/door/state" # l'ESP32-S3 CONFIRME l'etat reel du verrou
-TOPIC_DETECTION = "smartlock/admin/detection"  # armer/desarmer la detection SW3 (demo jour J)
+TOPIC_DETECTION = "smartlock/admin/detection"  # armer/desarmer la detection SW3 (brute-force login)
+TOPIC_SW1 = "smartlock/admin/sw1"              # armer/desarmer la detection SW1 (flood / DoS) sur le Pi
 TOPIC_HW3 = "smartlock/protection/hw3"     # protection HW3 du lecteur de badge (cle secrete exigee)
+TOPIC_HW1 = "smartlock/protection/hw1"     # protection HW1 : dialogue exige sur l'UART de service
 TOPIC_DENIED = "smartlock/door/denied"     # l'ESP32 signale un badge refuse (carte d'attaque, inconnu)
 WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 
@@ -45,8 +48,10 @@ mutex = threading.Lock()
 locks = {}                             # ip -> instant du verrouillage (le verrou est PERMANENT : il ne
                                        #       disparait que par deblocage manuel depuis le dashboard)
 ADMIN_IP = os.environ.get("SMARTLOCK_ADMIN_IP", "")   # optionnel : IP jamais bloquee (secours admin)
-detection_armed = [True]              # bouton de securite du dashboard : True=detection active
+sw1_armed = [True]                    # detection SW1 (flood / DoS)       : arme detect_block.py sur le Pi
+sw3_armed = [True]                    # detection SW3 (brute-force login)  : arme sw3_detector + le refus de login
 hw3_enabled = [True]                  # protection HW3 : True = le verrou exige la cle secrete du badge
+hw1_uart_enabled = [True]             # protection HW1 : True = dialogue UART exige avant tout OPEN
 badge_denied = []                     # derniers badges refuses par le verrou (plus recent en tete)
 sessions = {}                          # jeton de session -> expiration
 SESSION_SECONDS = 3600
@@ -57,7 +62,7 @@ mqtt_ok = threading.Event()            # vrai seulement quand le broker est joig
 def is_blocked(ip):
     """Une IP verrouillee le reste jusqu'au deblocage manuel. L'IP admin n'est jamais bloquee.
     Si la detection est DESARMEE (bouton de securite OFF), aucun blocage n'est applique."""
-    if not detection_armed[0]:
+    if not sw3_armed[0]:               # SW3 desarmee -> plus de refus de login
         return False
     if ADMIN_IP and ip == ADMIN_IP:
         return False
@@ -136,17 +141,22 @@ def door_state():
             last_type.setdefault(a["ip"], a.get("type"))
         active = [{"ip": ip, "p": last_p.get(ip), "type": last_type.get(ip)}
                   for ip in sorted(locks)]   # verrou permanent
+        denied = [dict(x) for x in badge_denied[:10]]   # refus materiels recents (HW1 injection / HW3 clone)
         relock_in = max(0, round(door["unlock_until"] - now)) if not door["locked"] else 0
     return {
         "door_locked": door["locked"],
         "relock_in": relock_in,         # secondes avant re-verrouillage auto (0 si deja verrouillee)
+        "now": now,                     # horloge serveur : permet au dashboard de dater "recent" sans decalage
         "security": {
             "service_up": mqtt_ok.is_set(),
             "under_attack": len(active) > 0,
-            "blocked_ips": active,       # IP bloquees (jusqu'a deblocage manuel)
-            "armed": detection_armed[0], # bouton de securite : detection active ou non
+            "blocked_ips": active,       # IP bloquees (jusqu'a deblocage manuel) : SW1 flood + SW3 brute-force
+            "sw1_armed": sw1_armed[0],   # detection SW1 (flood / DoS)
+            "sw3_armed": sw3_armed[0],   # detection SW3 (brute-force login)
             "auto_relock_min": max(1, round(AUTO_RELOCK_SECONDS / 60)),
-            "hw3": hw3_enabled[0],       # protection HW3 du lecteur de badge
+            "hw3": hw3_enabled[0],       # protection HW3 : clonage de badge RFID
+            "hw1": hw1_uart_enabled[0],  # protection HW1 : injection de commandes UART
+            "denied": denied,            # alertes materielles recentes (reason: uart_injection / clone_card / ...)
             "last_denied": badge_denied[0] if badge_denied else None,
         },
     }
@@ -159,6 +169,9 @@ def on_connect(c, u, flags, rc, props=None):
     c.subscribe([(TOPIC_ALERT, 1), (TOPIC_DOOR_STATE, 1), (TOPIC_DENIED, 1)])
     # message RETENU : l'ESP32 recoit l'etat de la protection HW3 meme s'il se connecte apres
     c.publish(TOPIC_HW3, json.dumps({"enabled": hw3_enabled[0]}), qos=1, retain=True)
+    c.publish(TOPIC_HW1, json.dumps({"enabled": hw1_uart_enabled[0]}), qos=1, retain=True)  # protection HW1 (UART)
+    c.publish(TOPIC_DETECTION, json.dumps({"armed": sw3_armed[0]}), qos=1, retain=True)     # detection SW3
+    c.publish(TOPIC_SW1, json.dumps({"armed": sw1_armed[0]}), qos=1, retain=True)           # detection SW1
     mqtt_ok.set()
     print(f"[serveur] connecte au broker {BROKER}:1883, ecoute {TOPIC_ALERT} et {TOPIC_DOOR_STATE}", flush=True)
 
@@ -187,11 +200,13 @@ def on_message(c, u, msg):
             return
         now = time.time()
         reason = str(d.get("reason", ""))
-        who = "Carte d'attaque" if reason == "clone_card" else "Badge inconnu"
+        who = {"clone_card": "Carte d'attaque",
+               "uart_injection": "Injection UART"}.get(reason, "Badge inconnu")
+        method = "UART" if reason == "uart_injection" else "RFID"
         with mutex:
             badge_denied.insert(0, {"ts": now, "reason": reason, "uid": str(d.get("uid", ""))})
             del badge_denied[MAX_LOG:]
-            access_log.insert(0, {"ts": now, "who": who, "action": "Refusé", "method": "RFID"})
+            access_log.insert(0, {"ts": now, "who": who, "action": "Refusé", "method": method})
             del access_log[MAX_LOG:]
         print(f"[serveur] BADGE REFUSE par le verrou : {who} (uid={d.get('uid')})", flush=True)
         return
@@ -264,6 +279,8 @@ class Handler(BaseHTTPRequestHandler):
     # --- routes
     def do_GET(self):
         path = self.path.split("?")[0]
+        if path == "/api/version":               # marqueur de version (sans login) : verifier le deploiement
+            return self.send(200, {"build": BUILD})
         if path in ("/", "/login"):
             return self.redirect("/admin") if self.is_admin() else self.html("login.html")
         if path == "/admin":
@@ -294,13 +311,21 @@ class Handler(BaseHTTPRequestHandler):
                 with mutex:
                     confirm_state(want, "distance", "Vous")
             return self.send(202, {"ok": True, "requested": want})
-        if path == "/api/detection":             # bouton de securite : armer/desarmer la detection SW3
+        if path in ("/api/sw3", "/api/detection"):   # detection SW3 (brute-force login) : ON / OFF
             if not self.is_admin():
                 return self.send(401, {"error": "non connecte"})
             armed = bool(self.read_json().get("armed", True))
-            detection_armed[0] = armed
+            sw3_armed[0] = armed
             bus.publish(TOPIC_DETECTION, json.dumps({"armed": armed}), qos=1, retain=True)
-            print(f"[serveur] detection {'ARMEE' if armed else 'DESARMEE'} depuis le dashboard", flush=True)
+            print(f"[serveur] detection SW3 {'ARMEE' if armed else 'DESARMEE'} depuis le dashboard", flush=True)
+            return self.send(200, {"ok": True, "armed": armed})
+        if path == "/api/sw1":                       # detection SW1 (flood / DoS) : ON / OFF
+            if not self.is_admin():
+                return self.send(401, {"error": "non connecte"})
+            armed = bool(self.read_json().get("armed", True))
+            sw1_armed[0] = armed
+            bus.publish(TOPIC_SW1, json.dumps({"armed": armed}), qos=1, retain=True)
+            print(f"[serveur] detection SW1 {'ARMEE' if armed else 'DESARMEE'} depuis le dashboard", flush=True)
             return self.send(200, {"ok": True, "armed": armed})
         if path == "/api/hw3":                   # protection HW3 du lecteur de badge : ON / OFF
             if not self.is_admin():
@@ -311,6 +336,17 @@ class Handler(BaseHTTPRequestHandler):
             hw3_enabled[0] = enabled
             bus.publish(TOPIC_HW3, json.dumps({"enabled": enabled}), qos=1, retain=True)
             print(f"[serveur] protection HW3 {'ACTIVEE' if enabled else 'DESACTIVEE'} depuis le dashboard",
+                  flush=True)
+            return self.send(200, {"ok": True, "enabled": enabled})
+        if path == "/api/hw1":                   # protection HW1 : dialogue UART exige (ON / OFF)
+            if not self.is_admin():
+                return self.send(401, {"error": "non connecte"})
+            if not mqtt_ok.is_set():
+                return self.send(503, {"ok": False, "message": "Serrure injoignable."})
+            enabled = bool(self.read_json().get("enabled", True))
+            hw1_uart_enabled[0] = enabled
+            bus.publish(TOPIC_HW1, json.dumps({"enabled": enabled}), qos=1, retain=True)
+            print(f"[serveur] protection HW1 (UART) {'ACTIVEE' if enabled else 'DESACTIVEE'} depuis le dashboard",
                   flush=True)
             return self.send(200, {"ok": True, "enabled": enabled})
         if path == "/api/unlock":

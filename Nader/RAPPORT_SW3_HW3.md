@@ -12,13 +12,15 @@ SmartLock est une serrure connectée. Trois appareils coopèrent :
 
 | Appareil | Rôle | Fichiers |
 |---|---|---|
-| **ESP32-S3** (le *verrou*) | décide seul d'ouvrir/fermer, pilote la LED, lit les badges RFID | `esp32_smartlock/` |
+| **ESP32-S3** (le *verrou*) | exécute l'ouverture/fermeture, pilote la LED, lit les badges RFID | `esp32_smartlock/` |
 | **Raspberry Pi** (le *serveur*) | sert le tableau de bord web, héberge le broker MQTT, fait tourner le détecteur IA | `sw3_server.py`, `sw3_detector.py`, `web/` |
 | **PC attaquant** (démo) | joue l'attaque pour la démonstration | `sw3_attack.py` |
 
 Ils communiquent par **MQTT** (broker Mosquitto sur le Pi).
 
-**Règle de conception centrale :** *seul le verrou décide.* Le Pi ne commande jamais la LED ou la serrure directement. Il **publie une demande** ; l'ESP32 reste libre de la refuser, et l'état affiché vient de ce que l'ESP32 **confirme**, jamais de ce que le Pi a décidé. Ainsi, un tableau de bord compromis n'ouvre pas la porte.
+**Règle de conception centrale :** *le Pi ne pilote jamais la serrure directement.* Il **publie une demande** ; l'ESP32 l'exécute ou la refuse (verrou pas encore initialisé, commande invalide), et l'état affiché vient de ce que l'ESP32 **confirme**, jamais de ce que le Pi suppose. Les alertes de l'IA ne déclenchent jamais d'ouverture.
+
+**Limite :** la demande d'ouverture n'est pas authentifiée. Quiconque prend le contrôle du tableau de bord peut donc demander l'ouverture : c'est pourquoi la protection du login (SW3) est essentielle.
 
 Ce rapport couvre les deux attaques traitées :
 - **SW3** — attaque **logicielle** : brute-force du mot de passe sur la page de login.
@@ -195,5 +197,6 @@ ssh -t ayoub@<ip-pi> "sudo systemctl restart smartlock-server"
 **Limites connues / pistes :**
 - Le firmware occupe ~92 % de sa partition (2 Mo configurés sur 16 Mo physiques) — agrandir la partition avant le prochain gros ajout.
 - Le Wi-Fi via hotspot de téléphone reste capricieux (cartes ESP32-S3 clones) ; puissance d'émission réduite dans le code comme contournement.
+- Authentifier les demandes d'ouverture (message signé par une clé secrète partagée entre le Pi et l'ESP32) pour qu'un tableau de bord compromis ne puisse pas ouvrir la porte.
 - SW3 : l'attaque par dictionnaire serait plus réaliste que la force brute par combinaisons.
 - HW3 : la vraie solution anti-clonage serait des cartes à authentification AES (NTAG 424 DNA / DESFire EV3), non clonables, au prix d'un achat de cartes et de plus de code.
