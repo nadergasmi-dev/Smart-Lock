@@ -20,6 +20,13 @@
  *                           CARTE D'ATTAQUE (cle d'usine)     -> refusee (violet) si HW3 active,
  *                                                                ouvre (vert) si HW3 desactivee
  *  (bouton "Protection badge clone (HW3)" du dashboard -> topic smartlock/protection/hw3)
+ *
+ *  SW2 (rejeu) : OPEN / RESET signes  CMD:compteur:horodatage:hmac  sur smartlock/door/cmd
+ *                (module sw2.c ; horloge par SNTP ; compteur en flash)
+ *  HW2 (intrusion) : bouton GPIO4 -> interruption -> verrouillage immediat + SCELLE (LED BLEUE fixe).
+ *                Plus aucune ouverture (MQTT, badge, UART) tant qu'un RESET signe n'a pas leve le scelle.
+ *                (module hw2.c ; bascules dashboard : smartlock/protection/sw2 et /hw2 ;
+ *                 intrusion simulee depuis le Pi : smartlock/sim/hw2)
  * ============================================================================ */
 
 #include <string.h>
@@ -41,12 +48,20 @@
 #include <inttypes.h>
 #include "esp_random.h"
 #include "driver/uart.h"
-#include "mbedtls/sha256.h"
+#include "psa/crypto.h"
+#include <time.h>
+#include <sys/time.h>
+#include "freertos/semphr.h"
+#include "esp_netif_sntp.h"
+#include "esp_sntp.h"
+#include "smartlock_config.h"   /* SW2 / HW2 */
+#include "sw2.h"
+#include "hw2.h"
 
 /* ----------------------------------------------------------- A CONFIGURER */
 #define WIFI_SSID   "Android"            /* <-- nom de ton reseau Wi-Fi      */
 #define WIFI_PASS   "11111111"           /* <-- mot de passe Wi-Fi           */
-#define PI_IP       "10.224.145.51"      /* <-- IP du Raspberry Pi (broker)  */
+#define PI_IP       "10.18.90.51"      /* <-- IP du Raspberry Pi (broker)  */
 /* Puissance d'emission Wi-Fi, en quarts de dBm (34 = 8,5 dBm ; max 80 = 20 dBm).
  * Les cartes ESP32-S3 clones emettent un signal deforme a pleine puissance : le
  * telephone ne recoit plus les demandes de connexion (raisons 2 / 4 / 15).
@@ -94,6 +109,11 @@ static const uint8_t BADGE_DATA[16] = { 'B','A','D','G','E','-','0','0','1' };  
 #define HW1_AUTH_US     (30ULL * 1000000ULL)  /* validite d'une auth reussie : 30 s */
 #define HW1_LOCK_US     (60ULL * 1000000ULL)  /* cooldown apres injection detectee : 60 s */
 #define TOPIC_HW1_UART  "smartlock/protection/hw1"
+/* ---- SW2 / HW2 (Ayoub) : bascules du dashboard (retenues) + intrusion simulee --------- */
+#define TOPIC_SW2       "smartlock/protection/sw2"
+#define TOPIC_HW2       "smartlock/protection/hw2"
+#define TOPIC_SIM_HW2   "smartlock/sim/hw2"
+#define TOPIC_ALERTS    "smartlock/alerts"
 /* ------------------------------------------------------------------------- */
 
 static const char *TAG = "smartlock";
@@ -119,12 +139,17 @@ static volatile uint8_t badge_beep = BEEP_NONE;   /* son demande par la tache RF
 static bool rfid_ok = false;                  /* RC522 detecte au demarrage ? */
 static volatile bool hw3_protection = true;   /* ACTIVE par defaut (si le Pi ne dit rien) */
 static volatile bool hw1_protection = true;   /* HW1 (injection UART) : ACTIVE par defaut */
+static volatile bool sw2_protection = true;   /* SW2 (rejeu) : ACTIVE par defaut */
+static volatile bool hw2_protection = true;   /* HW2 (intrusion) : ACTIVE par defaut */
+static SemaphoreHandle_t lock_mtx;            /* protege is_open / scelle entre les taches */
+static void publish_denied(const char *reason, const char *uid);   /* defini plus bas */
 
 /* ----------------------------------------------------------------- LED */
 static void led_show(void)
 {
-    if (is_open) led_strip_set_pixel(strip, 0, 0, 150, 60);    /* vert  = ouvert */
-    else         led_strip_set_pixel(strip, 0, 200, 30, 20);   /* rouge = ferme  */
+    if (hw2_is_sealed()) led_strip_set_pixel(strip, 0, 0, 0, 150);   /* BLEU fixe = scelle apres intrusion (HW2) */
+    else if (is_open)    led_strip_set_pixel(strip, 0, 0, 150, 60);    /* vert  = ouvert */
+    else                 led_strip_set_pixel(strip, 0, 200, 30, 20);   /* rouge = ferme  */
     led_strip_refresh(strip);
 }
 
@@ -242,13 +267,87 @@ static void publish_state(const char *method, const char *by)
     esp_mqtt_client_publish(mqtt, "smartlock/door/state", msg, 0, 1, 1);  /* qos1, retenu */
 }
 
-static void set_lock(bool open, const char *method, const char *by)
+/* Point de passage UNIQUE de toute ouverture (MQTT, badge, UART) : le scelle HW2 est verifie ici,
+ * donc aucun canal ne peut le contourner. Retourne false si l'ouverture est refusee. */
+static bool set_lock(bool open, const char *method, const char *by)
 {
+    xSemaphoreTake(lock_mtx, portMAX_DELAY);
+    if (open && hw2_is_sealed()) {
+        xSemaphoreGive(lock_mtx);
+        ESP_LOGW(TAG, "ouverture REFUSEE (%s) : verrou scelle apres intrusion", method);
+        publish_denied("sealed", "-");
+        return false;
+    }
     is_open = open;
     if (open) opened_at = esp_timer_get_time();
+    xSemaphoreGive(lock_mtx);
     /* la LED est pilotee par led_task : l'etat vert/rouge est pris au prochain rafraichissement */
     publish_state(method, by);
     ESP_LOGI(TAG, "verrou -> %s (%s)", open ? "OUVERT" : "FERME", method);
+    return true;
+}
+
+/* ----------------------------------------------------------------- SW2 / HW2 : evenements securite */
+/* Alerte locale (LED violette + bips, marche meme hors ligne) + message au Pi :
+ *   - smartlock/door/denied : {"reason":...}  -> journal "Refuse" du dashboard (comme HW1 / HW3)
+ *   - smartlock/alerts      : {"type":"SW2_replay"|"HW2_intrusion","reason":...,"ts":...}  (format du .ino)
+ * "src":"esp32s3" evite que l'ESP32 rejoue sa propre alerte recue en retour. */
+static void security_event(const char *type, const char *code, const char *why)
+{
+    alert_until = esp_timer_get_time() + (int64_t)ALERT_SHOW_US;
+    alert_beep = true;
+    ESP_LOGW(TAG, "ALERT %s: %s", type, why);
+    publish_denied(code, "-");
+    if (mqtt) {
+        char b[160];
+        snprintf(b, sizeof(b), "{\"type\":\"%s\",\"reason\":\"%s\",\"ts\":%lld,\"src\":\"esp32s3\"}",
+                 type, why, (long long)time(NULL));
+        esp_mqtt_client_publish(mqtt, TOPIC_ALERTS, b, 0, 1, 0);
+    }
+}
+
+/* commande signee  CMD:compteur:horodatage:hmac   ex. OPEN:42:1764400000:ab12... */
+static void handle_signed_cmd(const char *data, int len)
+{
+    char m[160];
+    if (len <= 0 || len >= (int)sizeof(m)) { publish_denied("bad_command", "-"); return; }
+    memcpy(m, data, len);
+    m[len] = '\0';
+
+    sw2_cmd_t c;
+    sw2_result_t r = sw2_verify(m, sw2_protection, &c);
+    switch (r) {
+    case SW2_OK:
+        break;
+    case SW2_NOT_SIGNED:
+        ESP_LOGW(TAG, "IGNORED: not a signed command");
+        publish_denied("bad_command", "-");
+        return;
+    case SW2_BAD_SIGNATURE:
+        ESP_LOGW(TAG, "REJECTED: bad signature");
+        publish_denied("bad_signature", "-");
+        return;
+    case SW2_TIME_NOT_SYNCED:               /* pas une attaque : l'horloge n'est pas encore prete */
+        ESP_LOGW(TAG, "REJECTED: horloge pas encore synchronisee (SNTP)");
+        publish_denied("time_not_synced", "-");
+        return;
+    case SW2_STORAGE_ERROR:
+        ESP_LOGE(TAG, "REJECTED: compteur non enregistre en flash");
+        publish_denied("storage_error", "-");
+        return;
+    default:                                /* SW2_STALE_TIMESTAMP / SW2_REPLAY */
+        security_event("SW2_replay", "sw2_replay", sw2_result_str(r));
+        return;
+    }
+
+    if (strcmp(c.cmd, "RESET") == 0) {
+        hw2_unseal();
+        ESP_LOGW(TAG, "SEAL CLEARED (RESET signe #%lu)", (unsigned long)c.ctr);
+    } else if (strcmp(c.cmd, "OPEN") == 0) {
+        set_lock(true, "remote", "Pi");     /* refuse tout seul si scelle */
+    } else {
+        ESP_LOGW(TAG, "commande signee inconnue : %s", c.cmd);
+    }
 }
 
 /* ----------------------------------------------------------------- MQTT */
@@ -259,6 +358,8 @@ static void handle_cmd(const char *data, int len)
                                 "{\"reason\":\"controls_not_ready\"}", 0, 1, 0);
         return;
     }
+    /* SW2 : une commande signee n'est pas du JSON (OPEN:42:1764400000:ab12...) */
+    if (len > 0 && data[0] != '{') { handle_signed_cmd(data, len); return; }
     /* payload envoye par le Pi (json.dumps) : {"locked": true|false, "by": "...", "ts": ...} */
     cJSON *root = cJSON_ParseWithLength(data, len);
     const cJSON *locked = root ? cJSON_GetObjectItem(root, "locked") : NULL;
@@ -278,13 +379,24 @@ static void handle_cmd(const char *data, int len)
     }
     cJSON_Delete(root);
 
-    set_lock(!want_locked, "distance", who);
+#if !SW2_ALLOW_LEGACY_JSON_OPEN
+    if (!want_locked && sw2_protection) {   /* SW2 actif : seule une commande SIGNEE ouvre */
+        ESP_LOGW(TAG, "ouverture JSON non signee refusee (SW2 actif)");
+        publish_denied("unsigned_open", "-");
+        return;
+    }
+#endif
+    set_lock(!want_locked, "distance", who);   /* refuse tout seul si scelle (HW2) */
 }
 
 /* une alerte securite est arrivee (SW1 flood, SW3 brute-force...) : LED violette + bips.
  * Le verrou ne s'ouvre JAMAIS sur une alerte : c'est un signal, pas une commande. */
 static void on_alert(const char *data, int len)
 {
+    char t[200];
+    int n = len < (int)sizeof(t) - 1 ? len : (int)sizeof(t) - 1;
+    memcpy(t, data, n); t[n] = '\0';
+    if (strstr(t, "\"src\":\"esp32s3\"")) return;   /* notre propre alerte : deja signalee localement */
     alert_until = esp_timer_get_time() + (int64_t)ALERT_SHOW_US;
     alert_beep = true;
     ESP_LOGW(TAG, "ALERTE securite -> LED violette + buzzer : %.*s", len, data);
@@ -316,6 +428,47 @@ static void on_hw1_uart(const char *data, int len)
     cJSON_Delete(root);
 }
 
+/* bascule dashboard : {"enabled": true|false} (Nader/Houssine) ou texte brut "true"/"false" (.ino) */
+static bool parse_flag(const char *data, int len, bool *out)
+{
+    bool ok = false;
+    cJSON *root = cJSON_ParseWithLength(data, len);
+    const cJSON *en = cJSON_IsObject(root) ? cJSON_GetObjectItem(root, "enabled") : NULL;
+    if (cJSON_IsBool(en)) { *out = cJSON_IsTrue(en); ok = true; }
+    cJSON_Delete(root);
+    if (!ok) {
+        char t[16];
+        int n = len < (int)sizeof(t) - 1 ? len : (int)sizeof(t) - 1;
+        memcpy(t, data, n); t[n] = '\0';
+        if (strstr(t, "true"))       { *out = true;  ok = true; }
+        else if (strstr(t, "false")) { *out = false; ok = true; }
+    }
+    return ok;
+}
+
+static void on_sw2(const char *data, int len)
+{
+    bool v;
+    if (parse_flag(data, len, &v)) {
+        sw2_protection = v;
+        ESP_LOGW(TAG, "SW2 DEFENSE %s", v ? "ON" : "OFF (rejeu accepte, signature toujours verifiee)");
+    }
+}
+
+static void on_hw2(const char *data, int len)
+{
+    bool v;
+    if (parse_flag(data, len, &v)) {
+        hw2_protection = v;
+        ESP_LOGW(TAG, "HW2 DEFENSE %s", v ? "ON" : "OFF (intrusion ignoree)");
+    }
+}
+
+static bool topic_is(const esp_mqtt_event_handle_t e, const char *t)
+{
+    return e->topic_len == (int)strlen(t) && strncmp(e->topic, t, e->topic_len) == 0;
+}
+
 static void mqtt_event_handler(void *args, esp_event_base_t base, int32_t id, void *data)
 {
     esp_mqtt_event_handle_t e = data;
@@ -327,6 +480,9 @@ static void mqtt_event_handler(void *args, esp_event_base_t base, int32_t id, vo
         esp_mqtt_client_subscribe(mqtt, "smartlock/alerts", 1);   /* alertes securite -> LED violette + buzzer */
         esp_mqtt_client_subscribe(mqtt, TOPIC_HW3, 1);            /* bouton protection HW3 du dashboard */
         esp_mqtt_client_subscribe(mqtt, TOPIC_HW1_UART, 1);       /* bouton protection HW1 (UART) du dashboard */
+        esp_mqtt_client_subscribe(mqtt, TOPIC_SW2, 1);            /* bouton protection SW2 (rejeu) */
+        esp_mqtt_client_subscribe(mqtt, TOPIC_HW2, 1);            /* bouton protection HW2 (intrusion) */
+        esp_mqtt_client_subscribe(mqtt, TOPIC_SIM_HW2, 1);        /* intrusion simulee depuis le Pi */
         publish_state("boot", "Systeme");   /* annonce l'etat reel (ferme) au demarrage */
         break;
     case MQTT_EVENT_DATA:
@@ -342,6 +498,13 @@ static void mqtt_event_handler(void *args, esp_event_base_t base, int32_t id, vo
         } else if (e->topic_len == (int)strlen(TOPIC_HW1_UART) &&
                    strncmp(e->topic, TOPIC_HW1_UART, e->topic_len) == 0) {
             on_hw1_uart(e->data, e->data_len);
+        } else if (topic_is(e, TOPIC_SW2)) {
+            on_sw2(e->data, e->data_len);
+        } else if (topic_is(e, TOPIC_HW2)) {
+            on_hw2(e->data, e->data_len);
+        } else if (topic_is(e, TOPIC_SIM_HW2)) {
+            ESP_LOGW(TAG, "intrusion SIMULEE par le Pi");
+            hw2_trigger_sim();
         }
         break;
     case MQTT_EVENT_DISCONNECTED:
@@ -417,7 +580,7 @@ static void wifi_start(void)
     wc.sta.pmf_cfg.required = false;
     wc.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wc));
-    ESP_ERROR_CHECK(esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW_HT20));  /* 20 MHz : plus robuste */
+    ESP_ERROR_CHECK(esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW20));     /* 20 MHz : plus robuste */
     ESP_ERROR_CHECK(esp_wifi_start());
     /* puissance d'emission reduite : voir WIFI_TX_POWER en haut du fichier */
     ESP_ERROR_CHECK(esp_wifi_set_max_tx_power(WIFI_TX_POWER));
@@ -504,6 +667,10 @@ static void rfid_task(void *arg)
 
             if (!controls_ready) {
                 ESP_LOGW(TAG, "carte %s ignoree : controles pas encore prets", s);
+            } else if (hw2_is_sealed()) {
+                ESP_LOGW(TAG, "carte %s refusee : verrou scelle (HW2)", s);
+                badge_beep = BEEP_DENIED;
+                publish_denied("sealed", s);
             } else if (kind == CARD_REAL) {
                 ESP_LOGI(TAG, "VRAI BADGE %s (cle secrete OK) -> ouverture", s);
                 badge_beep = BEEP_OK;
@@ -550,7 +717,8 @@ static void hw1_expected_token(uint32_t nonce, char out[9])
     char buf[64];
     int n = snprintf(buf, sizeof(buf), "%s:%08" PRIx32, HW1_SECRET, nonce);
     uint8_t d[32];
-    mbedtls_sha256((const unsigned char *)buf, (size_t)n, d, 0);   /* 0 = SHA-256 */
+    size_t dl = 0;
+    psa_hash_compute(PSA_ALG_SHA_256, (const uint8_t *)buf, (size_t)n, d, sizeof d, &dl);   /* SHA-256 (PSA) */
     snprintf(out, 9, "%02x%02x%02x%02x", d[0], d[1], d[2], d[3]);
 }
 
@@ -593,12 +761,12 @@ static void hw1_handle_line(char *line)
     } else if (strcasecmp(line, "OPEN") == 0) {
         if (!hw1_protection) {                   /* protection OFF : vulnerable (demo) */
             ESP_LOGW(TAG, "HW1 : OPEN accepte SANS dialogue (protection desactivee)");
-            set_lock(true, "UART", "Service");
-            hw1_say("OPEN: ok (protection desactivee)");
+            if (set_lock(true, "UART", "Service")) hw1_say("OPEN: ok (protection desactivee)");
+            else hw1_say("DENIED: verrou scelle");
         } else if (now < hw1_auth_until) {       /* protection ON + authentifie */
             hw1_auth_until = 0;                   /* jeton a usage unique */
-            set_lock(true, "UART", "Service");
-            hw1_say("OPEN: ok");
+            if (set_lock(true, "UART", "Service")) hw1_say("OPEN: ok");
+            else hw1_say("DENIED: verrou scelle");
         } else {                                 /* protection ON + hors sequence = injection */
             hw1_say("DENIED: out-of-sequence");
             hw1_alert_injection();
@@ -634,19 +802,49 @@ static void uart_task(void *arg)
     }
 }
 
+/* ----------------------------------------------------------------- HW2 : intrusion (tache hw2)
+ * Regle : signal binaire, VERROUILLER D'ABORD, alerter ensuite. Marche meme sans Wi-Fi. */
+static void on_intrusion(void)
+{
+    if (!hw2_protection) { ESP_LOGW(TAG, "INTRUSION ignoree, protection HW2 desactivee"); return; }
+    if (hw2_is_sealed()) return;                       /* deja scelle : rien de plus a faire */
+    hw2_seal();                                        /* 1. plus aucune ouverture possible */
+    set_lock(false, "intrusion", "HW2");               /* 2. ferme + publie l'etat reel */
+    security_event("HW2_intrusion", "hw2_intrusion", "enclosure forced, locked");   /* 3. alerte */
+}
+
+/* ----------------------------------------------------------------- heure (SNTP) pour SW2 */
+static void time_sync_cb(struct timeval *tv)
+{
+    ESP_LOGI(TAG, "TIME SYNCED");
+}
+
+static void time_start(void)
+{
+    /* le Pi sert l'heure (chrony) ; un seul serveur = pas de dependance au sdkconfig */
+    esp_sntp_config_t cfg = ESP_NETIF_SNTP_DEFAULT_CONFIG(PI_IP);
+    cfg.sync_cb = time_sync_cb;
+    ESP_ERROR_CHECK(esp_netif_sntp_init(&cfg));
+}
+
 void app_main(void)
 {
     ESP_ERROR_CHECK(nvs_flash_init());
+    lock_mtx = xSemaphoreCreateMutex();
+    psa_crypto_init();          /* Mbed TLS / PSA : SHA-256 (HW1) et HMAC (SW2) */
+    sw2_init();                 /* SW2 : recharge le dernier compteur depuis la flash */
     led_init();
     buzzer_init();              /* buzzer d'alerte (no-op si HAS_BUZZER = 0) */
     is_open = false;
-    led_show();                 /* DEMARRAGE TOUJOURS FERME (rouge) */
+    hw2_start(on_intrusion);    /* HW2 : arme l'interruption tout de suite, recharge l'etat scelle */
+    led_show();                 /* DEMARRAGE TOUJOURS FERME (rouge, ou bleu si scelle) */
 
     rc522_pins_t pins = { .miso = RC522_MISO, .mosi = RC522_MOSI, .sck = RC522_SCK,
                           .sda = RC522_SDA, .rst = RC522_RST };
     rfid_ok = (rc522_init(&pins) == ESP_OK);   /* sans lecteur, le reste marche quand meme */
 
     wifi_start();
+    time_start();               /* SNTP : horloge necessaire a SW2 */
     mqtt_start();
 
     controls_ready = true;      /* a partir d'ici seulement, les demandes sont acceptees */

@@ -1,7 +1,7 @@
 {
     "version":            "1.2",
     "project_name":       "esp32_smartlock",
-    "project_version":    "1",
+    "project_version":    "b5f949a6-dirty",
     "project_path":       "C:/Users/nader/OneDrive/Bureau/Projet Jaidi/Nader/HW3/esp32_smartlock",
     "idf_path":           "C:/esp/v5.5.5/esp-idf",
     "build_dir":          "C:/Users/nader/OneDrive/Bureau/Projet Jaidi/Nader/HW3/esp32_smartlock/build",
@@ -1255,7 +1255,7 @@
             "managed_reqs": [],
             "managed_priv_reqs": [ "espressif__led_strip" ],
             "file": "C:/Users/nader/OneDrive/Bureau/Projet Jaidi/Nader/HW3/esp32_smartlock/build/esp-idf/main/libmain.a",
-            "sources": [ "C:/Users/nader/OneDrive/Bureau/Projet Jaidi/Nader/HW3/esp32_smartlock/main/smartlock.c", "C:/Users/nader/OneDrive/Bureau/Projet Jaidi/Nader/HW3/esp32_smartlock/main/rc522.c" ],
+            "sources": [ "C:/Users/nader/OneDrive/Bureau/Projet Jaidi/Nader/HW3/esp32_smartlock/main/smartlock.c", "C:/Users/nader/OneDrive/Bureau/Projet Jaidi/Nader/HW3/esp32_smartlock/main/rc522.c", "C:/Users/nader/OneDrive/Bureau/Projet Jaidi/Nader/HW3/esp32_smartlock/main/sw2.c", "C:/Users/nader/OneDrive/Bureau/Projet Jaidi/Nader/HW3/esp32_smartlock/main/hw2.c" ],
             "include_dirs": [ "." ]
         },
         "mbedtls": {

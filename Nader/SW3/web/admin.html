@@ -15,7 +15,7 @@
       --ink:#eef2f7; --ink-dim:#9aa6b6; --ink-faint:#6b7889;
       --brass:#d9a441; --brass-dim:#8a6420;
       --ok:#3fb27f; --warn:#e0a63c; --danger:#e5574d;
-      --sw1:#c070d0; --sw3:#e5574d; --hw1:#d9a441; --hw3:#64b6d8;
+      --sw1:#c070d0; --sw3:#e5574d; --hw1:#d9a441; --hw3:#64b6d8; --sw2:#5fb382; --hw2:#e08a5a;
       --font-display:"Space Grotesk", ui-sans-serif, system-ui, sans-serif;
       --font-body:"Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
       --r:14px; color-scheme: dark;
@@ -109,6 +109,12 @@
     .code-tag.sw3 { background:rgba(229,87,77,.15);  color:var(--sw3); }
     .code-tag.hw1 { background:rgba(217,164,65,.16); color:var(--hw1); }
     .code-tag.hw3 { background:rgba(100,182,216,.16); color:var(--hw3); }
+    .code-tag.sw2 { background:rgba(95,179,130,.16); color:var(--sw2); }
+    .code-tag.hw2 { background:rgba(224,138,90,.16); color:var(--hw2); }
+    .btn-sim { background:rgba(224,138,90,.14); color:var(--hw2); border:1px solid rgba(224,138,90,.4);
+               border-radius:8px; padding:7px 12px; font:inherit; font-size:13px; cursor:pointer; }
+    .btn-sim:hover { background:rgba(224,138,90,.24); }
+    .btn-sim:disabled { opacity:.5; cursor:default; }
     .def-states { display:flex; gap:8px; flex-wrap:wrap; margin-top:11px; }
     .chip { font-size:.75rem; padding:4px 10px; border-radius:8px; background:var(--surface-2);
             color:var(--ink-dim); border:1px solid var(--line-soft); }
@@ -122,6 +128,8 @@
     .alert-ic { width:32px; height:32px; border-radius:9px; flex:none; display:grid; place-items:center; font-size:1rem; }
     .alert-ic.hw1 { background:rgba(217,164,65,.16); }
     .alert-ic.hw3 { background:rgba(100,182,216,.16); }
+    .alert-ic.sw2 { background:rgba(95,179,130,.16); }
+    .alert-ic.hw2 { background:rgba(224,138,90,.16); }
     .alert-main { flex:1; min-width:0; }
     .alert-title { font-weight:600; font-size:.92rem; }
     .alert-meta { font-size:.77rem; color:var(--ink-faint); margin-top:1px; }
@@ -258,6 +266,39 @@
           </button>
         </div>
       </div>
+
+      <!-- SW2 : rejeu de commande signee -->
+      <div class="def">
+        <div class="def-row">
+          <div class="def-main">
+            <div class="def-title">Rejeu de commande <span class="code-tag sw2">SW2</span></div>
+            <div class="def-desc">Les ordres d'ouverture sont sign&eacute;s&nbsp;: horodatage et compteur v&eacute;rifi&eacute;s, une commande rejou&eacute;e est refus&eacute;e.</div>
+            <div class="def-state" id="sw2-sub">&mdash;</div>
+          </div>
+          <button id="sw2-toggle" class="toggle" role="switch" aria-checked="false"
+                  aria-label="Protection contre le rejeu de commande (SW2)" onclick="toggleSw2()">
+            <span class="knob"></span>
+          </button>
+        </div>
+      </div>
+
+      <!-- HW2 : intrusion physique -->
+      <div class="def">
+        <div class="def-row">
+          <div class="def-main">
+            <div class="def-title">Intrusion physique <span class="code-tag hw2">HW2</span></div>
+            <div class="def-desc">Si le bo&icirc;tier est forc&eacute;, le verrou se scelle imm&eacute;diatement&nbsp;: plus aucune ouverture jusqu'&agrave; un RESET sign&eacute;.</div>
+            <div class="def-state" id="hw2-sub">&mdash;</div>
+          </div>
+          <button id="hw2-toggle" class="toggle" role="switch" aria-checked="false"
+                  aria-label="Protection contre l'intrusion physique (HW2)" onclick="toggleHw2()">
+            <span class="knob"></span>
+          </button>
+        </div>
+        <div class="def-row" style="margin-top:10px">
+          <button id="hw2-sim" class="btn-sim" onclick="simHw2()">Simuler une intrusion (d&eacute;mo)</button>
+        </div>
+      </div>
     </section>
 
     <!-- Alertes materielles recentes (HW1 / HW3) -->
@@ -356,6 +397,29 @@
       refresh();
     }
 
+    let sw2State = true;
+    async function toggleSw2() {
+      $("sw2-toggle").disabled = true;
+      await fetch("/api/sw2", { method:"POST", headers:{"Content-Type":"application/json"},
+                                body: JSON.stringify({ enabled: !sw2State }) });
+      $("sw2-toggle").disabled = false;
+      refresh();
+    }
+
+    let hw2State = true;
+    async function toggleHw2() {
+      $("hw2-toggle").disabled = true;
+      await fetch("/api/hw2", { method:"POST", headers:{"Content-Type":"application/json"},
+                                body: JSON.stringify({ enabled: !hw2State }) });
+      $("hw2-toggle").disabled = false;
+      refresh();
+    }
+    async function simHw2() {
+      $("hw2-sim").disabled = true;
+      await fetch("/api/hw2-sim", { method:"POST", headers:{"Content-Type":"application/json"}, body:"{}" });
+      setTimeout(() => { $("hw2-sim").disabled = false; refresh(); }, 600);
+    }
+
     function chip(id, name, n, armed) {
       const c = $(id);
       if (!armed)   { c.className = "chip off"; c.textContent = name + " : detection off"; return; }
@@ -374,11 +438,15 @@
     }
     function renderHw1(enabled) { hw1State = enabled; setToggle("hw1-toggle", enabled); setState("hw1-sub", enabled); }
     function renderHw3(enabled) { hw3State = enabled; setToggle("hw3-toggle", enabled); setState("hw3-sub", enabled); }
+    function renderSw2(enabled) { sw2State = enabled; setToggle("sw2-toggle", enabled); setState("sw2-sub", enabled); }
+    function renderHw2(enabled) { hw2State = enabled; setToggle("hw2-toggle", enabled); setState("hw2-sub", enabled); }
 
     // --- Alertes materielles (HW1 / HW3) ---------------------------------
     function denialLabel(reason) {
       if (reason === "uart_injection") return { t:"Injection UART bloquee",   w:"Port serie de service · HW1", cls:"hw1", ic:"🔌" };
       if (reason === "clone_card")     return { t:"Badge clone refuse",        w:"Lecteur RFID · HW3",          cls:"hw3", ic:"💳" };
+      if (reason === "SW2_replay")     return { t:"Rejeu de commande refuse",  w:"Ordre signe · SW2",           cls:"sw2", ic:"🔁" };
+      if (reason === "HW2_intrusion")  return { t:"Intrusion detectee",        w:"Boitier force · HW2 (scelle)",cls:"hw2", ic:"🚨" };
       return                                  { t:"Badge inconnu refuse",      w:"Lecteur RFID · HW3",          cls:"hw3", ic:"💳" };
     }
     function renderDenied(list) {
@@ -483,6 +551,8 @@
         renderNet(sec);
         renderHw1(sec.hw1);
         renderHw3(sec.hw3);
+        renderSw2(sec.sw2);
+        renderHw2(sec.hw2);
         renderDoor(s.door_locked, s.relock_in, sec.auto_relock_min);
         renderDenied(sec.denied || []);
         renderBlocked(sec.blocked_ips || []);
