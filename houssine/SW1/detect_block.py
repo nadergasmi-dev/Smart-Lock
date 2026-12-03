@@ -282,7 +282,7 @@ def main():
     ap = argparse.ArgumentParser(description="SW1 - detection temps reel + blocage IP")
     ap.add_argument("--model", default="rf_sw1.joblib", help="Modele Random Forest")
     ap.add_argument("--iface", default=None, help="Interface a ecouter (ex. wlan0)")
-    ap.add_argument("--ports", default="1883,8000", help="Ports surveilles (broker MQTT + serveur web)")
+    ap.add_argument("--ports", default="8000", help="Ports surveilles (serveur web ; SW1 = flood/DoS web, MQTT=1883 releve de SW2)")
     ap.add_argument("--window", type=int, default=5, help="Fenetre glissante (s)")
     ap.add_argument("--threshold", type=float, default=0.80,
                     help="Seuil de proba 'flood' pour bloquer (defaut 0.80)")

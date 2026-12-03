@@ -336,7 +336,13 @@ static void handle_signed_cmd(const char *data, int len)
         publish_denied("storage_error", "-");
         return;
     default:                                /* SW2_STALE_TIMESTAMP / SW2_REPLAY */
-        security_event("SW2_replay", "sw2_replay", sw2_result_str(r));
+        /* Rejeu detecte : on n'alerte (LED violette + buzzer) QUE si la protection SW2
+         * est active. Protection desactivee = aucune alerte, aucune LED : le rejeu est
+         * simplement ignore (demo "version vulnerable" sans fausse alarme). */
+        if (sw2_protection)
+            security_event("SW2_replay", "sw2_replay", sw2_result_str(r));
+        else
+            ESP_LOGW(TAG, "rejeu ignore (protection SW2 desactivee)");
         return;
     }
 
@@ -803,14 +809,25 @@ static void uart_task(void *arg)
 }
 
 /* ----------------------------------------------------------------- HW2 : intrusion (tache hw2)
- * Regle : signal binaire, VERROUILLER D'ABORD, alerter ensuite. Marche meme sans Wi-Fi. */
+ * Scenario HW2 demande :
+ *   - protection HW2 ACTIVE     : l'intrusion est DETECTEE -> alerte (LED violette
+ *                                 clignotante + buzzer), mais AUCUNE paralysie : le verrou
+ *                                 n'est PAS scelle, le systeme continue a fonctionner.
+ *   - protection HW2 DESACTIVEE : l'intrusion REUSSIT -> scelle + LED bleue + paralysie
+ *                                 (PAS de clignotement), version vulnerable.
+ * Regle : marche meme sans Wi-Fi. */
 static void on_intrusion(void)
 {
-    if (!hw2_protection) { ESP_LOGW(TAG, "INTRUSION ignoree, protection HW2 desactivee"); return; }
+    if (hw2_protection) {
+        /* securise : on SIGNALE seulement (clignotement + alerte), sans sceller ni fermer */
+        security_event("HW2_intrusion", "hw2_intrusion", "intrusion detectee (protege)");
+        return;
+    }
+    /* protection desactivee : l'intrusion paralyse le systeme (scelle), SANS clignotement */
     if (hw2_is_sealed()) return;                       /* deja scelle : rien de plus a faire */
-    hw2_seal();                                        /* 1. plus aucune ouverture possible */
-    set_lock(false, "intrusion", "HW2");               /* 2. ferme + publie l'etat reel */
-    security_event("HW2_intrusion", "hw2_intrusion", "enclosure forced, locked");   /* 3. alerte */
+    hw2_seal();                                        /* plus aucune ouverture possible */
+    set_lock(false, "intrusion", "HW2");               /* ferme + publie l'etat reel (LED bleue) */
+    ESP_LOGW(TAG, "INTRUSION : systeme paralyse (protection HW2 desactivee)");
 }
 
 /* ----------------------------------------------------------------- heure (SNTP) pour SW2 */

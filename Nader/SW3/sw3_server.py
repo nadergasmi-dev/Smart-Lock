@@ -13,9 +13,36 @@ Sert web/login.html et web/admin.html, et fait le lien avec le detecteur IA par 
 Mot de passe admin : variable d'environnement SMARTLOCK_ADMIN_PASSWORD,
 sinon DEFAULT_PASSWORD (volontairement faible pour la demo de brute-force)."""
 import os, sys, time, json, hmac, hashlib, secrets, threading
+import socketserver
+from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 import paho.mqtt.client as mqtt
+
+# -- Serveur a POOL BORNE : un vrai serveur ne cree pas des threads a l'infini.
+# MAX_CONN connexions simultanees au plus ; au-dela, les nouvelles attendent en file.
+# C'est ce qui rend l'attaque SW1 (flood / Slowloris) reellement efficace quand la
+# detection est coupee : des que les MAX_CONN slots sont pris par des connexions
+# maintenues ouvertes, plus aucune requete legitime (dashboard, ouverture porte) ne passe.
+MAX_CONN = int(os.environ.get("SMARTLOCK_MAX_CONN", "40"))
+
+class BoundedHTTPServer(socketserver.TCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+    def __init__(self, addr, handler):
+        super().__init__(addr, handler)
+        self._pool = ThreadPoolExecutor(max_workers=MAX_CONN)
+    def process_request(self, request, client_address):
+        # chaque connexion occupe un worker du pool jusqu'a sa fermeture ;
+        # pool plein => la connexion suivante attend (deni de service sous flood).
+        self._pool.submit(self._handle, request, client_address)
+    def _handle(self, request, client_address):
+        try:
+            self.finish_request(request, client_address)
+        except Exception:
+            self.handle_error(request, client_address)
+        finally:
+            self.shutdown_request(request)
 
 BROKER = "localhost"
 PORT = 8000
@@ -451,7 +478,8 @@ if __name__ == "__main__":
     if "SMARTLOCK_ADMIN_PASSWORD" not in os.environ:
         print(f"[serveur] mot de passe admin de demo : '{DEFAULT_PASSWORD}' (change-le avec SMARTLOCK_ADMIN_PASSWORD)")
     print(f"[serveur] page de login : http://{'127.0.0.1' if host == '0.0.0.0' else host}:{PORT}/login", flush=True)
+    print(f"[serveur] connexions simultanees max = {MAX_CONN} (au-dela : file d'attente -> cible du flood SW1)", flush=True)
     try:
-        ThreadingHTTPServer((host, PORT), Handler).serve_forever()
+        BoundedHTTPServer((host, PORT), Handler).serve_forever()
     except KeyboardInterrupt:
         print("\n[serveur] arrete")

@@ -20,5 +20,5 @@
     "C_Cpp.default.compilerPath": "C:\\Espressif\\tools\\xtensa-esp-elf\\esp-14.2.0_20260121\\xtensa-esp-elf\\bin\\xtensa-esp32s3-elf-gcc.exe",
     "C_Cpp.default.intelliSenseMode": "gcc-x86",
     "idf.flashType": "UART",
-    "idf.port": "COM5"
+    "idf.port": "COM4"
 }

@@ -2,10 +2,11 @@
 # ============================================================================
 #  SmartLock - demarrage AUTOMATIQUE sur le Raspberry Pi (a lancer UNE fois)
 #
-#  Installe 2 services systemd qui demarrent tout seuls a chaque allumage du Pi,
+#  Installe 3 services systemd qui demarrent tout seuls a chaque allumage du Pi,
 #  et redemarrent automatiquement s'ils plantent :
 #    - smartlock-detector : le detecteur IA   (sw3_detector.py)
 #    - smartlock-server   : le serveur web    (sw3_server.py, port 8000)
+#    - smartlock-sw1      : le detecteur flood (detect_block.py, port web 8000)
 #
 #  Usage (sur le Pi) :   sudo bash ~/smartlock/installer_services.sh
 # ============================================================================
@@ -21,9 +22,12 @@ PY="$DIR/venv/bin/python"
 ADMIN_PASSWORD="ab"          # <-- mot de passe du dashboard (meme que dans la demo)
 # --- detecteur SW1 (flood / DoS) : tourne en root (sniff scapy + iptables) ---
 SW1_IFACE="wlan0"            # <-- interface reseau du Pi (ip link pour lister)
-SW1_PORTS="1883,8000"        # ports surveilles : broker MQTT (1883) + serveur web/dashboard (8000)
-# IP a ne JAMAIS bloquer : le Pi lui-meme, la passerelle, l'ESP32 (verrou). A adapter au reseau.
-SW1_WHITELIST="10.224.145.51,10.224.145.168,10.224.145.244"
+SW1_PORTS="8000"             # SW1 = flood/DoS du serveur web (8000) UNIQUEMENT.
+                             # MQTT (1883) retire : il releve de SW2 (rejeu), sinon une
+                             # attaque SW2 serait prise a tort pour un flood SW1.
+# IP a ne JAMAIS bloquer : le Pi lui-meme + le telephone (passerelle). Le PC attaquant
+# n'est PAS liste, pour que l'attaque SW1 (flood web) le bloque bien.
+SW1_WHITELIST="10.18.90.51,10.18.90.129"
 
 for f in "$PY" "$DIR/sw3_detector.py" "$DIR/sw3_server.py" "$DIR/detect_block.py" "$DIR/rf_sw1.joblib"; do
     [ -e "$f" ] || { echo "Introuvable : $f"; exit 1; }

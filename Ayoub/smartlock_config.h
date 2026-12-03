@@ -24,5 +24,8 @@
 #define HW2_GPIO         4     /* bouton vers GND (pull-up interne), front descendant */
 #define HW2_DEBOUNCE_MS  50
 /* 1 = l'etat "scelle" survit a un redemarrage (sinon l'intrus coupe le courant pour
- *     deverrouiller). Il faut alors un RESET signe du Pi pour lever le scelle. */
-#define HW2_PERSIST_SEAL 1
+ *     deverrouiller). Il faut alors un RESET signe du Pi pour lever le scelle.
+ * 0 = le scelle ne survit PAS a un redemarrage : couper/rallumer l'ESP32 (ou un RESET
+ *     signe) suffit a revenir au fonctionnement normal. Choisi pour les demos : pas de
+ *     paralysie si le RESET signe n'est pas disponible. */
+#define HW2_PERSIST_SEAL 0

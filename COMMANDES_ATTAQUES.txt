@@ -1,6 +1,6 @@
 SW1
 cd "C:\Users\nader\OneDrive\Bureau\Projet Jaidi\houssine\SW1"
-python attack_flood.py --target 10.18.90.51 --mode web --port 8000 --threads 150 --duration 20
+python attack_flood.py --target 10.18.90.51 --mode web --port 8000 --threads 400 --duration 25
 
 SW3
 cd "C:\Users\nader\OneDrive\Bureau\Projet Jaidi\Nader\SW3"
@@ -8,8 +8,7 @@ python sw3_attack.py --url http://10.18.90.51:8000
 
 SW2
 cd "C:\Users\nader\OneDrive\Bureau\Projet Jaidi\Ayoub"
-python sw2_cmd.py --broker 10.18.90.51 open
-python sw2_attack.py --broker 10.18.90.51 replay "OPEN:<compteur>:<ts>:<hmac>"
+python sw2_attack.py --broker 10.18.90.51 replay "OPEN:5:1796324053:b93cf37814dc6c654fd832b5405395cf2a09675cc729e35fb7da5379c0063218"
 
 HW1
 cd "C:\Users\nader\OneDrive\Bureau\Projet Jaidi\houssine\HW1"

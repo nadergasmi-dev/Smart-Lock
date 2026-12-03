@@ -1,0 +1,351 @@
+\documentclass[11pt,a4paper]{article}
+
+% ===== Encodage et langue =====
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+
+% Typographie française de base (sans babel/lmodern, non disponibles ici)
+\frenchspacing
+
+% ===== Mise en page =====
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{enumitem}
+
+% ===== Tableaux =====
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{tabularx}
+
+% ===== Liens et références =====
+\usepackage{hyperref}
+\usepackage{xcolor}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=black,
+    urlcolor=blue,
+    citecolor=black,
+    pdftitle={Étude technique SmartLock},
+    pdfauthor={Projet de sécurité embarquée}
+}
+
+% ===== En-tête / pied de page =====
+\setlength{\headheight}{14.5pt}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Étude technique SmartLock}
+\fancyhead[R]{\small CWE | CVE | OWASP}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% ===== Titres de sections =====
+\titleformat{\section}{\Large\bfseries}{\thesection}{1em}{}
+\titleformat{\subsection}{\large\bfseries}{\thesubsection}{1em}{}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.5em}
+
+\title{\textbf{PROJET DE SÉCURITÉ EMBARQUÉE}\\[0.5em]
+\Large Étude technique de sécurité\\[0.3em]
+\large Système SmartLock (ESP32-S3 + RC522 + Raspberry Pi)}
+\author{}
+\date{}
+
+\begin{document}
+
+\maketitle
+\thispagestyle{fancy}
+
+\vspace{-2em}
+\begin{center}
+\begin{minipage}{0.9\textwidth}
+\small
+Recherche de vulnérabilités dans les référentiels CWE, CVE et OWASP IoT, et définition des scénarios d'exploitation retenus pour les six attaques étudiées (SW1--SW3, HW1--HW3).
+
+Cette étude se place en amont du choix définitif d'architecture : elle part des référentiels CWE, CVE et OWASP pour identifier les faiblesses plausibles du système, puis justifie et prépare les six scénarios d'attaque retenus (trois logiciels, trois matériels) et les outils nécessaires à leur reproduction.
+\end{minipage}
+\end{center}
+
+\renewcommand{\contentsname}{Table des matières}
+\vspace{1em}
+\tableofcontents
+
+\newpage
+
+% =========================================================
+\section{Étude technique du système}
+
+\subsection{Présentation du système SmartLock}
+
+SmartLock est une serrure à contrôle d'accès construite autour de trois éléments. Un lecteur RC522 (RFID 13,56~MHz, protocole MIFARE) relève l'identifiant de la carte présentée et le transmet en SPI à un ESP32-S3, qui agit comme contrôleur de confiance : lui seul pilote l'état réel du verrou (LED d'état) et l'écran OLED, et lui seul décide d'ouvrir. L'ESP32-S3 dialogue en Wi-Fi (MQTT) avec un Raspberry Pi 4, qui héberge le broker (Mosquitto), le tableau de bord web et, à terme, le moteur de détection. C'est l'unique liaison réseau du boîtier.
+
+Deux zones se distinguent nettement : le boîtier verrou (RC522, ESP32-S3, actionneur) est la zone de confiance, seule habilitée à commander la porte ; le côté Wi-Fi (broker, dashboard, réseau local) est une zone non fiable qui ne fait que transporter des demandes, lesquelles doivent être vérifiées par l'ESP32-S3 avant toute action.
+
+\subsection{Points faibles du système}
+
+Avant toute mesure de durcissement, l'examen de l'architecture fait apparaître six points faibles plausibles, qui serviront de base à la recherche de vulnérabilités (section~2) puis aux scénarios d'exploitation (section~3) :
+
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{Surface réseau locale} — le broker MQTT et l'interface web du Pi sont atteignables par tout appareil présent sur le même réseau Wi-Fi, sans segmentation ni limitation de débit par défaut.
+    \item \textbf{Absence de fraîcheur des commandes} — une commande MQTT valide (p.~ex. OPEN) peut, si elle n'est pas datée ni signée, être capturée et rejouée telle quelle.
+    \item \textbf{Authentification web classique} — un formulaire de connexion standard n'impose, par défaut, aucune limite au nombre de tentatives.
+    \item \textbf{Port de service exposé} — l'UART de debug de l'ESP32-S3, utile en développement, reste accessible si rien ne le désactive en production.
+    \item \textbf{Capteur d'intrusion non supervisé} — le bouton anti-intrusion sur GPIO n'est qu'un signal binaire : sa valeur dépend entièrement de la présence (ou non) d'une routine qui le surveille.
+    \item \textbf{Badge RFID clonable} — la carte MIFARE Classic protège ses données avec l'algorithme propriétaire Crypto1 (clé 48~bits), cassé publiquement : le contenu d'un badge peut être recopié sur une carte vierge si le verrou se contente de lire ce contenu.
+\end{itemize}
+
+% =========================================================
+\section{Recherche de vulnérabilités et mesures de sécurité}
+
+\subsection{Référentiels utilisés : CWE, CVE et OWASP}
+
+Trois référentiels publics, complémentaires, structurent la recherche :
+
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{CWE} (Common Weakness Enumeration, MITRE) catalogue des types de faiblesses de conception ou d'implémentation, indépendamment d'un produit : par exemple CWE-294 pour un rejeu, ou CWE-400 pour un épuisement de ressources. \cite{cwe294,cwe400,cwe307,cwe1191,cwe1263}
+    \item \textbf{CVE} (Common Vulnerabilities and Exposures) recense des vulnérabilités réellement rencontrées sur des produits identifiés, avec un identifiant public. Utilisé ici pour vérifier que la faiblesse visée a déjà causé des incidents documentés, et n'est pas purement théorique. \cite{ncc2017,cve2023}
+    \item \textbf{OWASP IoT Top 10} (édition 2018) classe les risques au niveau de l'écosystème complet (objet, réseau, interface web), du point de vue d'un concepteur. \cite{owasp2018}
+\end{itemize}
+
+Pour chaque composant du système, l'étude croise les trois niveaux : l'OWASP donne la catégorie de risque, le CWE nomme précisément la faiblesse technique, et le CVE (ou, à défaut, une référence académique) atteste qu'elle a déjà été exploitée sur des systèmes comparables.
+
+\subsection{Vulnérabilités connues par composant}
+
+\begin{table}[h]
+\centering
+\small
+\renewcommand{\arraystretch}{1.3}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.3cm} >{\raggedright\arraybackslash}p{3.2cm} >{\raggedright\arraybackslash}X >{\centering\arraybackslash}p{1.3cm}}
+\toprule
+\textbf{Composant} & \textbf{Faiblesse (CWE)} & \textbf{Précédent connu} & \textbf{OWASP IoT} \\
+\midrule
+Broker MQTT (Mosquitto) &
+CWE-400 — épuisement de ressources &
+Déni de service documenté sur Mosquitto : fuite mémoire (CVE-2017-7654), épuisement mémoire (CVE-2023-0809) \cite{ncc2017,cve2023} &
+I2 \\[0.5em]
+
+Commande OPEN non datée &
+CWE-294 — authentication bypass by capture-replay &
+Même famille que la rupture de l'algorithme propriétaire Crypto1 des cartes MIFARE Classic, qui autorise le clonage/rejeu de badges RFID \cite{garcia2008,courtois2009} &
+I3 \\[0.5em]
+
+Interface web / login Pi &
+CWE-307 — tentatives d'authentification non limitées &
+Faiblesse très répandue, catégorie générique des accès par force brute &
+I1 \\[0.5em]
+
+UART de service (ESP32-S3) &
+CWE-1191 — interface de debug sans contrôle d'accès &
+Ports série exposés donnant un shell sur des équipements embarqués réels \cite{cwe1191} &
+I9 \\[0.5em]
+
+Bouton / boîtier (accès physique) &
+CWE-1263 — contrôle d'accès physique insuffisant &
+Cas recensés (bus exposé, console d'équipement accessible physiquement) \cite{cwe1263} &
+I10 \\[0.5em]
+
+Badge RFID (MIFARE Classic) &
+CWE-294 — clonage de badge (contenu recopié) &
+Rupture de l'algorithme propriétaire Crypto1 des cartes MIFARE Classic, qui autorise le clonage de badges RFID \cite{garcia2008,courtois2009} &
+I10 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+\vspace{-0.5em}
+{\footnotesize ESP32-S3 désigne le contrôleur ESP32-S3 du boîtier.}
+\vspace{0.5em}
+
+\subsection{Mesures de sécurité existantes}
+
+Une mise en œuvre « de base », avant durcissement, comporte déjà quelques protections, mais chacune reste insuffisante isolément :
+
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{Vérification de l'UID de la carte} — bloque une carte inconnue, mais pas la capture-rejeu d'une commande réseau déjà acceptée.
+    \item \textbf{Mot de passe sur le dashboard} — bloque un accès non authentifié, mais pas un script qui essaie des mots de passe en série.
+    \item \textbf{Enceinte physique du boîtier} — dissuade un accès rapide, mais ne détecte pas une ouverture si rien ne surveille le capteur.
+    \item \textbf{TLS disponible côté MQTT} — chiffre le transport s'il est activé, mais est souvent laissé désactivé en environnement de laboratoire, ce qui ne change rien à l'absence de fraîcheur des messages.
+\end{itemize}
+
+Ces mesures ferment l'accès « normal » mais laissent ouvertes les six faiblesses de la section~1.2 — d'où la nécessité d'une recherche ciblée (ci-dessus) puis de scénarios de validation (section~3).
+
+\subsection{Catégorisation CWE, CVE et OWASP}
+
+Le tableau suivant reprend la recherche précédente du point de vue des six attaques retenues pour l'étude, et justifie leur sélection : chacune correspond à une catégorie CWE/OWASP reconnue, et non à un choix arbitraire.
+
+\begin{table}[h]
+\centering
+\small
+\renewcommand{\arraystretch}{1.3}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{1.3cm} >{\raggedright\arraybackslash}p{2.6cm} >{\centering\arraybackslash}p{1.2cm} >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Attaque} & \textbf{Faiblesse CWE} & \textbf{OWASP} & \textbf{Pourquoi ce choix} \\
+\midrule
+SW1 & CWE-400 (DoS réseau) & I2 & Classe de vulnérabilité la mieux documentée sur les brokers MQTT exposés publiquement \cite{ncc2017,cve2023}. \\[0.5em]
+SW2 & CWE-294 (rejeu) & I3 & Risque direct dès qu'une commande d'ouverture circule sur un réseau sans fraîcheur garantie. \\[0.5em]
+SW3 & CWE-307 (force brute) & I1 & Risque systématique de toute interface de connexion web sans limitation de débit. \\[0.5em]
+HW1 & CWE-1191 (debug exposé) & I9 & Faiblesse classique des microcontrôleurs livrés avec un port de debug actif. \\[0.5em]
+HW2 & CWE-1263 (accès physique) & I10 & Seule catégorie couvrant une intrusion sur le boîtier lui-même plutôt que sur le réseau. \\[0.5em]
+HW3 & CWE-294 (clonage de badge) & I10 & Vecteur physique direct : l'algorithme Crypto1 de la carte MIFARE est cassé, le contenu d'un badge se recopie sur une carte vierge. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Mesures de sécurité à mettre en œuvre}
+
+La recherche ci-dessus oriente, pour chaque attaque, la famille de contre-mesure à concevoir dans la suite du projet :
+
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{SW1} — surveiller le débit de connexions/paquets et bloquer la source en cas de pic anormal (répond à CWE-400).
+    \item \textbf{SW2} — exiger un nonce et un horodatage sur toute commande sensible, et rejeter tout message déjà vu ou périmé (répond à CWE-294).
+    \item \textbf{SW3} — compter les échecs d'authentification par adresse sur une fenêtre glissante et verrouiller temporairement la source (répond à CWE-307).
+    \item \textbf{HW1} — n'accepter une commande UART que dans l'ordre attendu, et désactiver le port après un écart (répond à CWE-1191).
+    \item \textbf{HW2} — faire dépendre le capteur GPIO d'une interruption surveillée en continu, avec verrouillage et alerte immédiats (répond à CWE-1263).
+    \item \textbf{HW3} — exiger à la fois la clé secrète du secteur \emph{et} le contenu attendu du bloc~de données : une carte recopiée sous la clé d'usine est alors refusée comme clone (répond à CWE-294).
+\end{itemize}
+
+% =========================================================
+\section{Scénarios d'exploitation}
+
+\subsection{Modélisation des menaces}
+
+\textbf{Actifs à protéger} — l'état réel du verrou, les identifiants d'accès, le flux de commande MQTT, le firmware de l'ESP32-S3.
+
+\textbf{Profils d'attaquant retenus} :
+\begin{itemize}[leftmargin=1.5em]
+    \item[(a)] un attaquant réseau, connecté au même Wi-Fi que le boîtier (noté PC1 dans les scénarios SW), sans accès physique ;
+    \item[(b)] un attaquant disposant d'un accès physique bref au boîtier (scénarios HW), sans nécessairement de compétence réseau.
+\end{itemize}
+
+\textbf{Frontière de confiance} — tout ce qui vient du côté Wi-Fi (commande, identifiant, requête) est considéré non fiable tant que l'ESP32-S3 ne l'a pas vérifié ; seul le boîtier verrou décide de l'état réel de la porte.
+
+\subsection{Organisation des scénarios}
+
+Les six scénarios se répartissent en deux familles, trois attaques logicielles menées depuis le réseau (SW1--SW3) et trois attaques matérielles nécessitant un accès physique à l'ESP32-S3 (HW1--HW3) ; chacun reprend le même format : objectif, prérequis, outils, déroulement en trois étapes, puis la faiblesse CWE visée.
+
+\bigskip
+\noindent\textbf{SW1 · Flood de connexions (DoS)}
+
+\textbf{Objectif} — saturer le broker MQTT et le serveur web du Pi pour empêcher l'application légitime de fonctionner.
+
+\textbf{Prérequis} — accès au même réseau Wi-Fi que le boîtier.
+
+\textbf{Outils} — script Python (bibliothèque paho-mqtt, exécution multi-thread) pour ouvrir des connexions en rafale ; hping3 pour un flood TCP de contrôle ; Wireshark pour mesurer le débit généré.
+
+{\sloppy\textbf{Déroulement} — ouverture massive de connexions $\rightarrow$ saturation du broker $\rightarrow$ constat de l'indisponibilité pour un client légitime.\par}
+
+\hfill\textit{[CWE-400]}
+
+\bigskip
+\noindent\textbf{SW2 · Rejeu de la commande OPEN}
+
+\textbf{Objectif} — ouvrir le verrou en rejouant une commande légitime déjà capturée.
+
+\textbf{Prérequis} — écoute passive possible sur le Wi-Fi si le trafic MQTT n'est pas chiffré.
+
+\textbf{Outils} — tcpdump/Wireshark pour la capture ; mosquitto\_sub pour s'abonner au topic si celui-ci est accessible ; script Python (paho-mqtt) ou mosquitto\_pub pour republier le message capturé.
+
+\textbf{Déroulement} — capture d'un OPEN valide $\rightarrow$ conservation de la copie $\rightarrow$ republication différée du même message.
+
+\hfill\textit{[CWE-294]}
+
+\bigskip
+\noindent\textbf{SW3 · Brute-force du login}
+
+\textbf{Objectif} — deviner les identifiants d'administration du tableau de bord.
+
+\textbf{Outils} — THC-Hydra (ou le module Intruder de Burp Suite) ; dictionnaire de mots de passe courants ; script Python (requests) si l'API de connexion est simple.
+
+\textbf{Déroulement} — essais en chaîne sur le formulaire $\rightarrow$ accumulation d'échecs AUTH\_FAILED dans le journal $\rightarrow$ succès éventuel faute de limitation.
+
+\hfill\textit{[CWE-307]}
+
+\bigskip
+\noindent\textbf{HW1 · Accès UART et injection de commande}
+
+\textbf{Objectif} — dialoguer directement avec le firmware de l'ESP32-S3 en contournant l'application.
+
+\textbf{Prérequis} — accès physique bref au boîtier ouvert.
+
+\textbf{Outils} — adaptateur USB-UART (FTDI ou CP2102) ; terminal série (minicom, PuTTY ou screen) ; analyseur logique (type Saleae) en complément si les broches ne sont pas documentées.
+
+\textbf{Déroulement} — connexion de l'adaptateur sur les broches UART $\rightarrow$ envoi de commandes brutes $\rightarrow$ tentative d'injection d'un OPEN hors séquence.
+
+\hfill\textit{[CWE-1191]}
+
+\bigskip
+\noindent\textbf{HW2 · Intrusion physique (bouton GPIO)}
+
+\textbf{Objectif} — forcer le boîtier ou la porte sans déclencher d'alerte.
+
+\textbf{Outils} — accès physique seul pour le test d'intrusion ; fil de pontage pour simuler le changement d'état du bouton GPIO ; multimètre pour vérifier le niveau logique mesuré.
+
+\textbf{Déroulement} — simulation de l'ouverture forcée (changement d'état du GPIO) $\rightarrow$ observation de la réaction, ou de son absence, du système.
+
+\hfill\textit{[CWE-1263]}
+
+\bigskip
+\noindent\textbf{HW3 · Clonage de badge RFID (MIFARE / Crypto1)}
+
+\textbf{Objectif} — ouvrir le verrou avec une carte recopiée, sans connaître la clé secrète du badge légitime.
+
+\textbf{Prérequis} — accès physique bref à un badge légitime (lecture) et à une carte MIFARE Classic vierge.
+
+\textbf{Outils} — lecteur/graveur RFID (RC522 piloté par un outil de copie, ou Proxmark3) ; utilitaire de clonage qui recopie le contenu du bloc de données sous la clé d'usine (FF~FF~FF~FF~FF~FF).
+
+\textbf{Déroulement} — lecture du contenu du bloc de données du vrai badge $\rightarrow$ copie de ce contenu sur une carte vierge, sous la clé d'usine $\rightarrow$ présentation de la carte clonée au lecteur.
+
+\hfill\textit{[CWE-294]}
+
+\subsection{Scénarios enchaînés}
+
+Les six scénarios ne sont pas nécessairement isolés. Deux enchaînements plausibles méritent d'être testés : d'une part, un accès UART (HW1) peut renseigner sur le format exact des trames MQTT échangées par l'ESP32-S3, et faciliter ensuite un rejeu (SW2) mené depuis le réseau ; d'autre part, une intrusion physique non détectée (HW2) peut donner le temps de lire puis cloner un badge légitime (HW3), en profitant de l'absence d'alerte pour prolonger l'accès au boîtier. Les outils mobilisés restent ceux déjà listés pour chaque scénario élémentaire.
+
+\subsection{Données pour la validation}
+
+Chaque scénario doit être rejoué dans des conditions contrôlées pour produire un jeu de données exploitable par la suite du projet (conception des contre-mesures, puis de leur détection) :
+
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{SW1} — débit de connexions et de paquets par seconde, sur une fenêtre glissante de quelques secondes, en trafic normal puis en flood.
+    \item \textbf{SW3} — horodatage de chaque AUTH\_FAILED par adresse source, sur une fenêtre glissante de l'ordre de la trentaine de secondes.
+    \item \textbf{HW3} — pour chaque carte présentée : clé ayant ouvert le secteur (secrète ou d'usine) et contenu lu du bloc de données, afin de distinguer un vrai badge d'un clone.
+\end{itemize}
+
+Les journaux sont exportés en CSV horodaté, sous deux régimes (trafic/usage normal, puis attaque), afin de disposer d'exemples positifs et négatifs pour l'étape de détection. Les critères de validation retenus pour la suite sont la latence de détection (temps entre le début de l'attaque et l'alerte) et le taux de faux positifs sur le trafic normal.
+
+% =========================================================
+\newpage
+\renewcommand{\refname}{Références}
+\begin{thebibliography}{99}
+
+\bibitem{cwe294} MITRE CWE-294 — Authentication Bypass by Capture-replay, \url{cwe.mitre.org/data/definitions/294}
+
+\bibitem{cwe400} MITRE CWE-400 — Uncontrolled Resource Consumption, \url{cwe.mitre.org/data/definitions/400}
+
+\bibitem{cwe307} MITRE CWE-307 — Improper Restriction of Excessive Authentication Attempts
+
+\bibitem{cwe1191} MITRE CWE-1191 — On-Chip Debug and Test Interface With Improper Access Control
+
+\bibitem{cwe1263} MITRE CWE-1263 — Improper Physical Access Control
+
+\bibitem{owasp2018} OWASP Internet of Things Project — OWASP IoT Top 10 (2018), \url{owasp.org}
+
+\bibitem{ncc2017} NCC Group, Technical Advisory: Mosquitto Broker DoS through a Memory Leak Vulnerability, CVE-2017-7654
+
+\bibitem{cve2023} CVE-2023-0809 — Eclipse Mosquitto Denial of Service (épuisement mémoire)
+
+\bibitem{garcia2008} Garcia, de Koning Gans, Hoepman et al., Dismantling MIFARE Classic (Esorics, 2008)
+
+\bibitem{courtois2009} Courtois, The Dark Side of Security by Obscurity — Cloning MiFare Classic Rail and Building Passes (2009)
+
+\end{thebibliography}
+
+\bigskip
+\begin{center}
+\footnotesize
+Document d'étude préliminaire — Projet de laboratoire étudiant, système SmartLock (ESP32-S3, Raspberry Pi 4, lecteur RC522).
+\end{center}
+
+\end{document}
